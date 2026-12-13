@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_updates.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "api/api_ai_compose_styles.h"
 #include "api/api_authorizations.h"
@@ -1086,6 +1087,9 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 
 	const auto &config = _session->serverConfig();
 	bool isOnline = Core::App().hasActiveWindow(&session());
+	if (!LotusGram::Settings::instance().sendOnlinePackets()) {
+		isOnline = false;
+	}
 	int updateIn = config.onlineUpdatePeriod;
 	Assert(updateIn >= 0);
 	if (isOnline) {

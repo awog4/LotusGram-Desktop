@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
@@ -384,8 +385,8 @@ MainMenu::MainMenu(
 	parentResized();
 
 	_telegram->setMarkedText(tr::link(
-		u"Telegram Desktop"_q,
-		u"https://desktop.telegram.org"_q));
+		u"LotusGram Desktop"_q,
+		u"https://github.com/awog4/LotusGram-Desktop"_q));
 	_telegram->setLinksTrusted();
 	// The canary version is too long for the "Version {version}" form.
 	_version->setMarkedText(
@@ -821,6 +822,16 @@ void MainMenu::setupMenu() {
 	)->toggleOn(_nightThemeSwitches.events_starting_with(
 		Window::Theme::IsNightMode()
 	));
+	const auto ghostToggle = addAction(
+		rpl::single(u"Режим призрака"_q),
+		{ &st::menuIconStealth }
+	)->toggleOn(LotusGram::Settings::instance().ghostModeActiveValue());
+	ghostToggle->toggledChanges(
+	) | rpl::filter([](bool ghost) {
+		return ghost != LotusGram::Settings::instance().isGhostModeActive();
+	}) | rpl::on_next([](bool ghost) {
+		LotusGram::Settings::instance().setGhostModeEnabled(ghost);
+	}, ghostToggle->lifetime());
 	_nightThemeToggle->toggledChanges(
 	) | rpl::filter([=](bool night) {
 		return (night != Window::Theme::IsNightMode());

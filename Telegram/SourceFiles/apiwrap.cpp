@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "api/api_ai_compose_styles.h"
 #include "api/api_attached_stickers.h"
@@ -1527,6 +1528,9 @@ void ApiWrap::migrateFail(not_null<PeerData*> peer, const QString &error) {
 
 void ApiWrap::markContentsRead(
 		const base::flat_set<not_null<HistoryItem*>> &items) {
+	if (!LotusGram::Settings::instance().sendReadMessages()) {
+		return;
+	}
 	auto markedIds = QVector<MTPint>();
 	auto channelMarkedIds = base::flat_map<
 		not_null<ChannelData*>,
@@ -1558,6 +1562,9 @@ void ApiWrap::markContentsRead(
 }
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
+	if (!LotusGram::Settings::instance().sendReadMessages()) {
+		return;
+	}
 	if (!item->markContentsRead(true) || !item->isRegular()) {
 		return;
 	}
@@ -4058,14 +4065,29 @@ void ApiWrap::sendAction(const SendAction &action) {
 		const auto sublist = monoforumPeerId
 			? action.history->peer->monoforumSublistFor(monoforumPeerId)
 			: nullptr;
-		if (topic) {
-			topic->readTillEnd();
-		} else if (sublist && sublist->parentChat()) {
-			sublist->readTillEnd();
+		if (LotusGram::Settings::instance().markReadAfterSend()) {
+			LotusGram::Settings::ScopedAllowRead allowRead;
+			if (topic) {
+				topic->readTillEnd();
+			} else if (sublist && sublist->parentChat()) {
+				sublist->readTillEnd();
+			} else {
+				_session->data().histories().readInbox(action.history);
+			}
 		} else {
-			_session->data().histories().readInbox(action.history);
+			if (topic) {
+				topic->readTillEnd();
+			} else if (sublist && sublist->parentChat()) {
+				sublist->readTillEnd();
+			} else {
+				_session->data().histories().readInbox(action.history);
+			}
 		}
 		action.history->getReadyFor(ShowAtTheEndMsgId);
+	}
+	if (LotusGram::Settings::instance().sendOfflinePacketAfterOnline()
+		&& !LotusGram::Settings::instance().sendOnlinePackets()) {
+		request(MTPaccount_UpdateStatus(MTP_bool(true))).send();
 	}
 	_sendActions.fire_copy(action);
 }

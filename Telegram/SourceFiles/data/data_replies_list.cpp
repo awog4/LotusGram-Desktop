@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_replies_list.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "apiwrap.h"
 #include "core/application.h"
@@ -965,6 +966,9 @@ void RepliesList::readTill(
 }
 
 void RepliesList::sendReadTillRequest() {
+	if (!LotusGram::Settings::instance().sendReadMessages()) {
+		return;
+	}
 	if (_readRequestTimer.isActive()) {
 		_readRequestTimer.cancel();
 	}

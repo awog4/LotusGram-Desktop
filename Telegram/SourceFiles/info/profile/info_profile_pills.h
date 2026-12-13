@@ -44,6 +44,7 @@ private:
 	const not_null<Ui::RpWidget*> _parent;
 	const std::unique_ptr<BalancePill> _balance;
 	const std::unique_ptr<MusicButton> _music;
+	const std::unique_ptr<MusicButton> _listening;
 	rpl::variable<int> _reserve = 0;
 	int _outerWidth = 0;
 	int _top = 0;

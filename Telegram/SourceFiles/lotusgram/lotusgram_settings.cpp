@@ -1,0 +1,197 @@
+/*
+This file is part of LotusGram Desktop.
+*/
+#include "lotusgram/lotusgram_settings.h"
+
+#include "core/application.h"
+
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+
+namespace LotusGram {
+
+Settings &Settings::instance() {
+	static Settings inst;
+	if (!inst._loaded) {
+		inst.load();
+	}
+	return inst;
+}
+
+Settings::Settings() = default;
+
+QString Settings::settingsFilePath() const {
+	const auto dir = cWorkingDir() + QStringLiteral("tdata");
+	QDir().mkpath(dir);
+	return dir + QStringLiteral("/lotusgram_settings.json");
+}
+
+void Settings::load() {
+	if (_loaded) {
+		return;
+	}
+	_loaded = true;
+
+	QFile file(settingsFilePath());
+	if (!file.open(QIODevice::ReadOnly)) {
+		_ghostModeActive = isGhostModeActive();
+		return;
+	}
+	const auto doc = QJsonDocument::fromJson(file.readAll());
+	if (!doc.isObject()) {
+		_ghostModeActive = isGhostModeActive();
+		return;
+	}
+	const auto obj = doc.object();
+	_sendReadMessages = obj.value(QStringLiteral("sendReadMessages")).toBool(true);
+	_sendReadStories = obj.value(QStringLiteral("sendReadStories")).toBool(true);
+	_sendOnlinePackets = obj.value(QStringLiteral("sendOnlinePackets")).toBool(true);
+	_sendUploadProgress = obj.value(QStringLiteral("sendUploadProgress")).toBool(true);
+	_sendOfflinePacketAfterOnline = obj.value(
+		QStringLiteral("sendOfflinePacketAfterOnline")).toBool(false);
+	_markReadAfterSend = obj.value(QStringLiteral("markReadAfterSend")).toBool(true);
+
+	_discordRpcEnabled = obj.value(QStringLiteral("discordRpcEnabled")).toBool(true);
+	_discordRpcShowMusic = obj.value(QStringLiteral("discordRpcShowMusic")).toBool(true);
+	_discordRpcShowIdle = obj.value(QStringLiteral("discordRpcShowIdle")).toBool(true);
+	const auto clientId = obj.value(QStringLiteral("discordRpcClientId")).toString();
+	if (!clientId.trimmed().isEmpty()) {
+		_discordRpcClientId = clientId.trimmed();
+	}
+	_showListeningInProfile = obj.value(
+		QStringLiteral("showListeningInProfile")).toBool(true);
+
+	_ghostModeActive = isGhostModeActive();
+}
+
+void Settings::save() const {
+	QJsonObject obj;
+	obj.insert(QStringLiteral("sendReadMessages"), _sendReadMessages);
+	obj.insert(QStringLiteral("sendReadStories"), _sendReadStories);
+	obj.insert(QStringLiteral("sendOnlinePackets"), _sendOnlinePackets);
+	obj.insert(QStringLiteral("sendUploadProgress"), _sendUploadProgress);
+	obj.insert(
+		QStringLiteral("sendOfflinePacketAfterOnline"),
+		_sendOfflinePacketAfterOnline);
+	obj.insert(QStringLiteral("markReadAfterSend"), _markReadAfterSend);
+
+	obj.insert(QStringLiteral("discordRpcEnabled"), _discordRpcEnabled);
+	obj.insert(QStringLiteral("discordRpcShowMusic"), _discordRpcShowMusic);
+	obj.insert(QStringLiteral("discordRpcShowIdle"), _discordRpcShowIdle);
+	obj.insert(QStringLiteral("discordRpcClientId"), _discordRpcClientId);
+	obj.insert(QStringLiteral("showListeningInProfile"), _showListeningInProfile);
+
+	QFile file(settingsFilePath());
+	if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		file.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+	}
+}
+
+void Settings::notifyChanged() {
+	_ghostModeActive = isGhostModeActive();
+	save();
+	_changes.fire({});
+}
+
+bool Settings::isGhostModeActive() const {
+	return !_sendReadMessages
+		|| !_sendReadStories
+		|| !_sendOnlinePackets
+		|| !_sendUploadProgress;
+}
+
+void Settings::setGhostModeEnabled(bool enabled) {
+	const auto send = !enabled;
+	_sendReadMessages = send;
+	_sendReadStories = send;
+	_sendOnlinePackets = send;
+	_sendUploadProgress = send;
+	_sendOfflinePacketAfterOnline = enabled;
+	notifyChanged();
+}
+
+rpl::producer<bool> Settings::ghostModeActiveValue() const {
+	return _ghostModeActive.value();
+}
+
+void Settings::setSendReadMessages(bool value) {
+	if (_sendReadMessages != value) {
+		_sendReadMessages = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setSendReadStories(bool value) {
+	if (_sendReadStories != value) {
+		_sendReadStories = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setSendOnlinePackets(bool value) {
+	if (_sendOnlinePackets != value) {
+		_sendOnlinePackets = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setSendUploadProgress(bool value) {
+	if (_sendUploadProgress != value) {
+		_sendUploadProgress = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setSendOfflinePacketAfterOnline(bool value) {
+	if (_sendOfflinePacketAfterOnline != value) {
+		_sendOfflinePacketAfterOnline = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setMarkReadAfterSend(bool value) {
+	if (_markReadAfterSend != value) {
+		_markReadAfterSend = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setDiscordRpcEnabled(bool value) {
+	if (_discordRpcEnabled != value) {
+		_discordRpcEnabled = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setDiscordRpcShowMusic(bool value) {
+	if (_discordRpcShowMusic != value) {
+		_discordRpcShowMusic = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setDiscordRpcShowIdle(bool value) {
+	if (_discordRpcShowIdle != value) {
+		_discordRpcShowIdle = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setDiscordRpcClientId(const QString &value) {
+	const auto trimmed = value.trimmed();
+	if (!trimmed.isEmpty() && _discordRpcClientId != trimmed) {
+		_discordRpcClientId = trimmed;
+		notifyChanged();
+	}
+}
+
+void Settings::setShowListeningInProfile(bool value) {
+	if (_showListeningInProfile != value) {
+		_showListeningInProfile = value;
+		notifyChanged();
+	}
+}
+
+} // namespace LotusGram

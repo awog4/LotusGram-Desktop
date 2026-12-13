@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/application.h"
+#include "lotusgram/lotusgram_discord_rpc.h"
 
 #include "data/data_abstract_structure.h"
 #include "data/data_channel.h"
@@ -306,6 +307,7 @@ Application::~Application() {
 
 	_mediaControlsManager = nullptr;
 
+	LotusGram::DiscordRpc::instance().stop();
 	Media::Player::finish(_audio.get());
 	style::StopManager();
 
@@ -359,6 +361,7 @@ void Application::run() {
 	startEmojiImageLoader();
 	startSystemDarkModeViewer();
 	Media::Player::start(_audio.get());
+	LotusGram::DiscordRpc::instance().start();
 	Media::Encode::ClearStaleTempFiles();
 	Storage::ClearStaleArchiveFiles();
 	Webview::ClearStaleTemporaryStorage();

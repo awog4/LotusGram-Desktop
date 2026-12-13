@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_stories.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "apiwrap.h"
 #include "base/const_string.h"
@@ -1439,6 +1440,10 @@ void Stories::toggleHidden(
 void Stories::sendMarkAsReadRequest(
 		not_null<PeerData*> peer,
 		StoryId tillId) {
+	if (!LotusGram::Settings::instance().sendReadStories()) {
+		checkQuitPreventFinished();
+		return;
+	}
 	const auto peerId = peer->id;
 	_markReadRequests.emplace(peerId);
 	const auto finish = [=] {

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_main.h"
+#include "settings/sections/settings_lotusgram.h"
 
 #include "api/api_cloud_password.h"
 #include "api/api_credits.h"
@@ -430,6 +431,13 @@ void BuildSectionButtons(SectionBuilder &builder) {
 			.shown = std::move(shownProducer),
 		});
 	}
+
+	builder.addSectionButton({
+		.title = rpl::single(u"LotusGram"_q),
+		.targetSection = LotusGramId(),
+		.icon = { &st::menuIconExperimental },
+		.keywords = { u"lotusgram"_q, u"ghost"_q, u"discord"_q, u"rpc"_q, u"призрак"_q },
+	});
 
 	builder.addSectionButton({
 		.title = tr::lng_settings_advanced(),

@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_balance_pill.h"
 #include "info/profile/info_profile_music_button.h"
 #include "info/profile/info_profile_top_bar.h"
+#include "lotusgram/lotusgram_discord_rpc.h"
+#include "lotusgram/lotusgram_settings.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/rect.h"
 #include "wallet/wallet_card_view.h"
@@ -55,7 +57,8 @@ PillsRow::PillsRow(
 	parent,
 	user,
 	rpl::duplicate(edgeColor)))
-, _music(std::make_unique<MusicButton>(parent)) {
+, _music(std::make_unique<MusicButton>(parent))
+, _listening(std::make_unique<MusicButton>(parent)) {
 	const auto balance = _balance.get();
 	balance->setClickedCallback([=] {
 		if (balance->actionable()) {
@@ -69,11 +72,34 @@ PillsRow::PillsRow(
 		}
 	});
 
+	const auto listening = _listening.get();
 	std::move(
 		edgeColor
 	) | rpl::on_next([=](std::optional<QColor> color) {
 		music->setOverrideBg(color);
+		listening->setOverrideBg(color);
 	}, _lifetime);
+
+	if (user->isSelf()) {
+		rpl::combine(
+			LotusGram::DiscordRpc::instance().currentTrackTextValue(),
+			rpl::single(rpl::empty) | rpl::then(
+				LotusGram::Settings::instance().changes())
+		) | rpl::on_next([=](const QString &trackText, auto) {
+			if (!trackText.isEmpty()
+				&& LotusGram::Settings::instance().showListeningInProfile()) {
+				auto formatted = Ui::Text::FormatSongName(
+					QString(),
+					trackText,
+					u"Слушает:"_q);
+				formatted.setNoDash(true);
+				listening->updateData({ std::move(formatted) });
+				listening->show();
+			} else {
+				listening->hide();
+			}
+		}, _lifetime);
+	}
 
 	ProfileMusicValue(
 		user
@@ -90,9 +116,16 @@ PillsRow::PillsRow(
 	if (underButtons) {
 		_reserve = rpl::combine(
 			balance->shownValue(),
-			music->shownValue()
-		) | rpl::map([](bool hasBalance, bool hasMusic) {
-			return (hasBalance || hasMusic)
+			music->shownValue(),
+			listening->shownValue()
+		) | rpl::map([](bool hasBalance, bool hasMusic, bool hasListening) {
+			const auto hasMain = hasBalance || hasMusic;
+			if (hasMain && hasListening) {
+				return st::infoProfileTopBarPillsReserve
+					+ st::infoProfileBalancePillHeight
+					+ st::infoProfileTopBarPillsGap;
+			}
+			return (hasMain || hasListening)
 				? st::infoProfileTopBarPillsReserve
 				: 0;
 		});
@@ -102,7 +135,9 @@ PillsRow::PillsRow(
 		balance->naturalWidthValue() | rpl::to_empty,
 		balance->shownValue() | rpl::to_empty,
 		music->naturalWidthValue() | rpl::to_empty,
-		music->shownValue() | rpl::to_empty
+		music->shownValue() | rpl::to_empty,
+		listening->naturalWidthValue() | rpl::to_empty,
+		listening->shownValue() | rpl::to_empty
 	) | rpl::on_next([=] {
 		layout();
 	}, _lifetime);
@@ -121,12 +156,18 @@ void PillsRow::place(int top, float64 progress) {
 		1.);
 	_balance->setOpacity(opacity);
 	_music->setOpacity(opacity);
+	_listening->setOpacity(opacity);
 	_top = top;
 	if (_outerWidth != _parent->width()) {
 		layout();
 	} else {
-		_balance->move(_balance->x(), _top);
-		_music->move(_music->x(), _top);
+		const auto hasListening = !_listening->isHidden();
+		const auto mainTop = hasListening
+			? (_top + _listening->height() + st::infoProfileTopBarPillsGap)
+			: _top;
+		_listening->move(_listening->x(), _top);
+		_balance->move(_balance->x(), mainTop);
+		_music->move(_music->x(), mainTop);
 	}
 }
 
@@ -163,10 +204,20 @@ void PillsRow::layout() {
 			std::max(available - gap - balanceWidth, 0));
 		musicWidth = _music->width();
 	}
+	const auto hasListening = !_listening->isHidden();
+	if (hasListening) {
+		_listening->resizeToNaturalWidth(available);
+		const auto listeningLeft = padding.left()
+			+ (available - _listening->width()) / 2;
+		_listening->move(listeningLeft, _top);
+	}
+	const auto mainTop = hasListening
+		? (_top + _listening->height() + st::infoProfileTopBarPillsGap)
+		: _top;
 	const auto left = padding.left()
 		+ (available - musicWidth - gap - balanceWidth) / 2;
-	_music->move(left, _top);
-	_balance->move(left + musicWidth + gap, _top);
+	_music->move(left, mainTop);
+	_balance->move(left + musicWidth + gap, mainTop);
 }
 
 void TopBar::setupPills(

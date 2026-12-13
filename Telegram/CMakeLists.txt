@@ -2207,8 +2207,14 @@ PRIVATE
     settings/settings_intro.h
     settings/sections/settings_local_passcode.cpp
     settings/sections/settings_local_passcode.h
+    lotusgram/lotusgram_discord_rpc.cpp
+    lotusgram/lotusgram_discord_rpc.h
+    lotusgram/lotusgram_settings.cpp
+    lotusgram/lotusgram_settings.h
     settings/sections/settings_local_storage.cpp
     settings/sections/settings_local_storage.h
+    settings/sections/settings_lotusgram.cpp
+    settings/sections/settings_lotusgram.h
     settings/sections/settings_main.cpp
     settings/sections/settings_main.h
     settings/sections/settings_news.cpp
