@@ -1,36 +1,46 @@
 <div align="center">
-  <img src="Telegram/Resources/art/icon256.png" alt="LotusGram Logo" width="128" height="128" />
+  <img src="Telegram/Resources/art/icon256.png" width="112" height="112" alt="LotusGram" />
   <h1>LotusGram Desktop</h1>
-  <p>Кастомный клиент на базе Telegram Desktop с дополнительными функциями и доработками.</p>
-
+  <p>Неофициальный клиент Telegram для Windows, Linux и macOS.</p>
+  <p><strong>Русский</strong> · <a href="README.en.md">English</a></p>
   <p>
-    <a href="https://github.com/s313n3/LotusGram-Desktop/releases">
-      <img src="https://img.shields.io/github/v/release/s313n3/LotusGram-Desktop?style=flat-square&label=Release" alt="Release" />
-    </a>
-    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue?style=flat-square" alt="Platforms" />
-    <a href="LICENSE">
-      <img src="https://img.shields.io/badge/License-GPLv3-green?style=flat-square" alt="License" />
-    </a>
+    <a href="https://github.com/awog4/LotusGram-Desktop/tree/lotus"><img src="https://img.shields.io/badge/branch-lotus-F78EB8?style=flat-square" alt="lotus" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-F78EB8?style=flat-square" alt="GPL-3.0-or-later" /></a>
   </p>
 </div>
 
----
+LotusGram — форк [Telegram Desktop](https://github.com/telegramdesktop/tdesktop). В планах проекта три дополнения к привычному интерфейсу.
 
-## Особенности
-* Режим призрака 
-* Кастомный плеер
-* Discord RPC
+| В планах | Что это даст |
+| --- | --- |
+| **Режим призрака** | Больше контроля над тем, какие признаки активности видят собеседники. |
+| **Собственный плеер** | Обновлённый интерфейс управления воспроизведением в Telegram. |
+| **Discord Rich Presence** | Возможность показывать активность из LotusGram в профиле Discord. |
 
-## Скачать
-Готовые сборки для **Windows (x64)** недоступны в разделе [Releases](https://github.com/s313n3/LotusGram-Desktop/releases).
-Потому-что я так сказал
+## Скачать LotusGram
+
+Готовые сборки для Windows x64 пока недоступны. Проверить наличие новых версий можно в разделе [Releases](https://github.com/awog4/LotusGram-Desktop/releases).
 
 ## Сборка из исходников
-LotusGram основан на [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) и поддерживает сборку под **Windows**, **Linux** и **macOS**.
 
-* [Инструкция по сборке для Windows](docs/building-win-x64.md)
-* [Инструкция по сборке для Linux](docs/building-linux.md)
-* [Инструкция по сборке для macOS](docs/building-xcode.md)
+Открой инструкцию для своей системы и установи зависимости. Для сборки понадобятся собственные [API ID и API hash](docs/api_credentials.md).
 
-## Основа и лицензия
-LotusGram является форком официального [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) и распространяется под лицензией **GNU GPL v3 with OpenSSL exception**.
+**[Windows](docs/building-win.md) · [Linux](docs/building-linux.md) · [macOS](docs/building-mac.md)**
+
+В инструкциях указаны исходники Telegram Desktop. На этапе клонирования замени команду `git clone` на эту, чтобы скачать ветку `lotus` со всеми подмодулями.
+
+```sh
+git clone --branch lotus --recursive https://github.com/awog4/LotusGram-Desktop.git tdesktop
+```
+
+Имя папки `tdesktop` совпадает с путями в инструкциях. Дальше переходи к подготовке библиотек.
+
+Если репозиторий уже скачан без подмодулей, выполни в его корне
+
+```sh
+git submodule update --init --recursive
+```
+
+## Лицензия
+
+LotusGram распространяется под [GNU GPL версии 3 или более поздней](LICENSE) с [исключением для OpenSSL](LEGAL).
