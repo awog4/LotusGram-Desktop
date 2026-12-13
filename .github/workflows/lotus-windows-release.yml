@@ -11,7 +11,7 @@ on:
         description: "Publish zip artifact to GitHub Releases"
         type: boolean
         required: false
-        default: true
+        default: false
       only_cache:
         description: "Only build & cache Windows dependencies (skip compiling LotusGram)"
         type: boolean
@@ -46,11 +46,70 @@ jobs:
           Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
           wsl --shutdown 2> $null
           Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
-          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*" -Recurse -Force -ErrorAction SilentlyContinue
           Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
           Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
           exit 0
+
+      - name: Visual Studio ATL component.
+        shell: pwsh
+        run: |
+          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+          $vswhere = Join-Path $installer 'vswhere.exe'
+          $setup = Join-Path $installer 'setup.exe'
+          if (-not (Test-Path $vswhere) -or -not (Test-Path $setup)) {
+            Write-Host "Visual Studio Installer not found at $installer, continuing with preinstalled tools."
+            exit 0
+          }
+
+          $compatTools = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
+          $compatAtl = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
+          $path = @(& $vswhere -latest -products '*' -requires $compatTools -property installationPath)[0]
+          $atlComponent = $compatAtl
+          if (-not $path) {
+            $path = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)[0]
+            $atlComponent = 'Microsoft.VisualStudio.Component.VC.ATL'
+          }
+          if (-not $path) {
+            throw "No suitable Visual Studio installation found."
+          }
+
+          $toolset = Get-ChildItem (Join-Path $path 'VC\Tools\MSVC') -Directory `
+            | Where-Object { $_.Name -like '14.44.*' } `
+            | Sort-Object Name -Descending `
+            | Select-Object -First 1
+
+          $needInstall = @()
+          if (-not $toolset) {
+            $needInstall = @($compatTools, $compatAtl)
+          } else {
+            $header = Join-Path $toolset.FullName 'atlmfc\include\atlbase.h'
+            if (Test-Path $header) {
+              Write-Host "ATL is already installed for $($toolset.Name)."
+            } else {
+              $needInstall = @($atlComponent)
+            }
+          }
+
+          if ($needInstall.Count -gt 0) {
+            Write-Host "Installing $($needInstall -join ', ') into $path..."
+            $argsList = @('modify', '--installPath', "`"$path`"")
+            foreach ($comp in $needInstall) { $argsList += @('--add', $comp) }
+            $argsList += @('--quiet', '--norestart', '--nocache')
+            $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList $argsList
+            if ($process.ExitCode -notin @(0, 3010)) {
+              Get-ChildItem $env:TEMP -Filter 'dd_setup_*_errors.log' -ErrorAction SilentlyContinue | ForEach-Object {
+                Write-Host "=== $($_.Name) ==="
+                Get-Content $_.FullName -Tail 40
+              }
+              throw "Visual Studio Installer exited with $($process.ExitCode)."
+            }
+          }
+
+          # Clean VS package caches after modifying VS
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('Free disk space after VS step: {0:N1} GB' -f ((Get-PSDrive C).Free / 1GB))
 
       - name: Prepare directories.
         run: |
@@ -115,65 +174,6 @@ jobs:
 
           git config --global user.email "builder@lotusgram.local"
           git config --global user.name "LotusGram Builder"
-
-      - name: Visual Studio ATL component.
-        shell: pwsh
-        run: |
-          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
-          $vswhere = Join-Path $installer 'vswhere.exe'
-          $setup = Join-Path $installer 'setup.exe'
-          if (-not (Test-Path $vswhere) -or -not (Test-Path $setup)) {
-            Write-Host "Visual Studio Installer not found at $installer, continuing with preinstalled tools."
-            exit 0
-          }
-
-          $compatTools = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
-          $compatAtl = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
-          $path = @(& $vswhere -latest -products '*' -requires $compatTools -property installationPath)[0]
-          $atlComponent = $compatAtl
-          if (-not $path) {
-            $path = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)[0]
-            $atlComponent = 'Microsoft.VisualStudio.Component.VC.ATL'
-          }
-          if (-not $path) {
-            throw "No suitable Visual Studio installation found."
-          }
-
-          $toolset = Get-ChildItem (Join-Path $path 'VC\Tools\MSVC') -Directory `
-            | Where-Object { $_.Name -like '14.44.*' } `
-            | Sort-Object Name -Descending `
-            | Select-Object -First 1
-          if (-not $toolset) {
-            Write-Host "No 14.44.* toolset found in $path; installing $compatTools and $compatAtl..."
-            $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
-              'modify',
-              '--installPath', "`"$path`"",
-              '--add', $compatTools,
-              '--add', $compatAtl,
-              '--quiet', '--norestart', '--nocache'
-            )
-            if ($process.ExitCode -notin @(0, 3010)) {
-              throw "Visual Studio Installer exited with $($process.ExitCode)."
-            }
-            exit 0
-          }
-
-          $header = Join-Path $toolset.FullName 'atlmfc\include\atlbase.h'
-          if (Test-Path $header) {
-            Write-Host "ATL is already installed for $($toolset.Name)."
-            exit 0
-          }
-
-          Write-Host "Installing $atlComponent for $($toolset.Name)..."
-          $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
-            'modify',
-            '--installPath', "`"$path`"",
-            '--add', $atlComponent,
-            '--quiet', '--norestart', '--nocache'
-          )
-          if ($process.ExitCode -notin @(0, 3010)) {
-            throw "Visual Studio Installer exited with $($process.ExitCode)."
-          }
 
       - uses: Eden-CI/msvc-dev-cmd@master
         name: Native Tools Command Prompt.
@@ -243,7 +243,7 @@ jobs:
             exit /b 1
           )
           cd %TBUILD%\%REPO_NAME%\Telegram
-          call configure.bat ^
+          python configure.py ^
             x64 ^
             -D TDESKTOP_API_ID=%TDESKTOP_API_ID% ^
             -D TDESKTOP_API_HASH=%TDESKTOP_API_HASH% ^
