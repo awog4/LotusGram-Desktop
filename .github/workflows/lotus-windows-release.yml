@@ -1,0 +1,341 @@
+name: LotusGram Windows x64 Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (optional; defaults to v<version>-<YYYYMMDD>-<sha>-win)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish zip artifact to GitHub Releases"
+        type: boolean
+        required: false
+        default: true
+      only_cache:
+        description: "Only build & cache Windows dependencies (skip compiling LotusGram)"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: lotus-windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-win64:
+    name: Windows x64 (Release)
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    env:
+      PREPARE_PATH: "Telegram/build/prepare/prepare.py"
+
+    defaults:
+      run:
+        shell: cmd
+
+    steps:
+      - name: Clean up preinstalled software.
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          wsl --shutdown 2> $null
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Prepare directories.
+        run: |
+          mkdir %userprofile%\TBuild\Libraries
+          mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+
+      - name: Get repository name.
+        shell: bash
+        run: echo "REPO_NAME=${GITHUB_REPOSITORY##*/}" >> "$GITHUB_ENV"
+
+      - name: Git auth through the TBuild symlink.
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          BASIC=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$BASIC"
+          echo "GIT_AUTH_HEADER=AUTHORIZATION: basic $BASIC" >> "$GITHUB_ENV"
+
+      - name: Clone.
+        uses: actions/checkout@v7
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0: ${{ env.GIT_AUTH_HEADER }}
+        with:
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
+
+      - name: Submodules.
+        shell: bash
+        run: |
+          cd "$TBUILD/$REPO_NAME"
+          git submodule update --init --recursive --depth=1
+
+      - name: First set up.
+        shell: bash
+        run: |
+          DOCPATH="$TBUILD/$REPO_NAME/docs/building-win.md"
+          SDK="$(grep "SDK version" "$DOCPATH" | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/')"
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+
+          sed -i '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/${_Zi}//' "$PROGRAMFILES"/CMake/share/cmake*/Modules/Platform/Windows-MSVC.cmake
+
+          echo "$(sha256sum "$TBUILD/$REPO_NAME/$PREPARE_PATH" | awk '{ print $1 }')" >> CACHE_KEY.txt
+          echo "$SDK" >> CACHE_KEY.txt
+          echo "CACHE_KEY=$(sha256sum CACHE_KEY.txt | awk '{ print $1 }')" >> "$GITHUB_ENV"
+
+          APP_VERSION=$(awk '/^AppVersionStr / {print $2}' "$TBUILD/$REPO_NAME/Telegram/build/version" 2>/dev/null || echo "0.0.0")
+          COMMIT_SHORT=$(git -C "$TBUILD/$REPO_NAME" rev-parse --short HEAD)
+          DATE_TAG=$(date -u +%Y%m%d)
+          CUSTOM_TAG="${{ inputs.tag }}"
+          if [ -n "$CUSTOM_TAG" ]; then
+            RELEASE_TAG="$CUSTOM_TAG"
+          else
+            RELEASE_TAG="v${APP_VERSION}-${DATE_TAG}-${COMMIT_SHORT}-win"
+          fi
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "COMMIT_SHORT=$COMMIT_SHORT" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+
+          git config --global user.email "builder@lotusgram.local"
+          git config --global user.name "LotusGram Builder"
+
+      - name: Visual Studio ATL component.
+        shell: pwsh
+        run: |
+          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+          $vswhere = Join-Path $installer 'vswhere.exe'
+          $setup = Join-Path $installer 'setup.exe'
+          if (-not (Test-Path $vswhere) -or -not (Test-Path $setup)) {
+            Write-Host "Visual Studio Installer not found at $installer, continuing with preinstalled tools."
+            exit 0
+          }
+
+          $compatTools = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
+          $compatAtl = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
+          $path = @(& $vswhere -latest -products '*' -requires $compatTools -property installationPath)[0]
+          $atlComponent = $compatAtl
+          if (-not $path) {
+            $path = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)[0]
+            $atlComponent = 'Microsoft.VisualStudio.Component.VC.ATL'
+          }
+          if (-not $path) {
+            throw "No suitable Visual Studio installation found."
+          }
+
+          $toolset = Get-ChildItem (Join-Path $path 'VC\Tools\MSVC') -Directory `
+            | Where-Object { $_.Name -like '14.44.*' } `
+            | Sort-Object Name -Descending `
+            | Select-Object -First 1
+          if (-not $toolset) {
+            Write-Host "No 14.44.* toolset found in $path; installing $compatTools and $compatAtl..."
+            $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
+              'modify',
+              '--installPath', "`"$path`"",
+              '--add', $compatTools,
+              '--add', $compatAtl,
+              '--quiet', '--norestart', '--nocache'
+            )
+            if ($process.ExitCode -notin @(0, 3010)) {
+              throw "Visual Studio Installer exited with $($process.ExitCode)."
+            }
+            exit 0
+          }
+
+          $header = Join-Path $toolset.FullName 'atlmfc\include\atlbase.h'
+          if (Test-Path $header) {
+            Write-Host "ATL is already installed for $($toolset.Name)."
+            exit 0
+          }
+
+          Write-Host "Installing $atlComponent for $($toolset.Name)..."
+          $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
+            'modify',
+            '--installPath', "`"$path`"",
+            '--add', $atlComponent,
+            '--quiet', '--norestart', '--nocache'
+          )
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "Visual Studio Installer exited with $($process.ExitCode)."
+          }
+
+      - uses: Eden-CI/msvc-dev-cmd@master
+        name: Native Tools Command Prompt.
+        with:
+          arch: x64
+          sdk: ${{ env.SDK }}
+          toolset: '14.44'
+
+      - name: NuGet sources.
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+
+      - name: ThirdParty cache (restore).
+        id: cache-third-party
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-${{ runner.arch }}-third-party-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-${{ runner.arch }}-third-party-
+
+      - name: Libraries cache (restore).
+        id: cache-libs
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: ${{ runner.OS }}-x64-rel-libs-${{ env.CACHE_KEY }}
+          restore-keys: ${{ runner.OS }}-x64-rel-libs-
+
+      - name: Prepare Windows libraries (Release).
+        run: |
+          set CARGO_INCREMENTAL=0
+          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat silent
+
+      - name: Prune intermediate library build files.
+        shell: bash
+        run: |
+          find "$LibrariesPath" '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*' -o '(' '(' -path '*/tlottie/*' -o -path '*/wallet-engine/*' -o -path '*/tinyasr/*' -o -path '*/tinylid/*' -o -path '*/tmath/*' -o -path '*/tmarkdown/*' ')' ! -path '*/target/*' ')' ')' -type f ')' -o '(' -empty ! -path '*/tlottie/*' ! -path '*/wallet-engine/*' ! -path '*/tinyasr/*' ! -path '*/tinylid/*' ! -path '*/tmath/*' ! -path '*/tmarkdown/*' ')' ')' -delete
+          df -h
+
+      - name: ThirdParty cache (save).
+        if: steps.cache-third-party.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ steps.cache-third-party.outputs.cache-primary-key }}
+
+      - name: Libraries cache (save).
+        if: steps.cache-libs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: ${{ steps.cache-libs.outputs.cache-primary-key }}
+
+      - name: Build LotusGram (Release x64).
+        if: ${{ !inputs.only_cache }}
+        env:
+          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          if "%TDESKTOP_API_ID%"=="" (
+            echo ERROR: TDESKTOP_API_ID secret is not set.
+            exit /b 1
+          )
+          if "%TDESKTOP_API_HASH%"=="" (
+            echo ERROR: TDESKTOP_API_HASH secret is not set.
+            exit /b 1
+          )
+          cd %TBUILD%\%REPO_NAME%\Telegram
+          call configure.bat ^
+            x64 ^
+            -D TDESKTOP_API_ID=%TDESKTOP_API_ID% ^
+            -D TDESKTOP_API_HASH=%TDESKTOP_API_HASH% ^
+            -D CMAKE_CONFIGURATION_TYPES=Release ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+          if errorlevel 1 exit /b 1
+
+          cmake --build ..\out --config Release --parallel
+          if errorlevel 1 exit /b 1
+
+      - name: Package portable zip.
+        if: ${{ !inputs.only_cache }}
+        shell: pwsh
+        run: |
+          $outDir = Join-Path $env:TBUILD "$env:REPO_NAME\out\Release"
+          $exePath = Join-Path $outDir "Telegram.exe"
+          if (-not (Test-Path $exePath)) {
+            throw "Built executable not found at $exePath"
+          }
+
+          $stageRoot = Join-Path $env:RUNNER_TEMP "lotusgram-pkg"
+          $pkgDir = Join-Path $stageRoot "LotusGram"
+          $artDir = Join-Path $env:RUNNER_TEMP "lotusgram-artifacts"
+          Remove-Item $stageRoot, $artDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $pkgDir, $artDir -Force | Out-Null
+
+          Copy-Item $exePath (Join-Path $pkgDir "LotusGram.exe")
+          $modulesDir = Join-Path $outDir "modules"
+          if (Test-Path $modulesDir) {
+            Copy-Item $modulesDir (Join-Path $pkgDir "modules") -Recurse
+          }
+          Get-ChildItem $outDir -Filter "*.dll" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName $pkgDir
+          }
+
+          $zipName = "LotusGram-$($env:RELEASE_TAG)-win-x64.zip"
+          $zipPath = Join-Path $artDir $zipName
+          Compress-Archive -Path $pkgDir -DestinationPath $zipPath -CompressionLevel Optimal
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+          $sumName = "SHA256SUMS-$($env:RELEASE_TAG)-win-x64.txt"
+          $sumPath = Join-Path $artDir $sumName
+          "$hash  $zipName" | Out-File -FilePath $sumPath -Encoding ascii -NoNewline
+
+          $binMB = [math]::Round((Get-Item $exePath).Length / 1MB, 1)
+          $zipMB = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
+          "ARTIFACTS_DIR=$artDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SUM_NAME=$sumName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BIN_SIZE=${binMB} MB" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ZIP_SIZE=${zipMB} MB" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Packaged $zipName ($zipMB MB), LotusGram.exe ($binMB MB)"
+
+      - name: Upload workflow artifact.
+        if: ${{ !inputs.only_cache }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: LotusGram-${{ env.RELEASE_TAG }}-win-x64
+          path: ${{ env.ARTIFACTS_DIR }}
+          retention-days: 14
+
+      - name: Publish to GitHub Releases.
+        if: ${{ !inputs.only_cache && inputs.publish_release }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$TBUILD/$REPO_NAME"
+          ZIP_FILE="$ARTIFACTS_DIR/$ZIP_NAME"
+          SUM_FILE="$ARTIFACTS_DIR/$SUM_NAME"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG exists; uploading Windows assets..."
+            gh release upload "$RELEASE_TAG" "$ZIP_FILE" "$SUM_FILE" --clobber
+          else
+            RECENT_COMMITS=$(git log -n 10 --pretty=format:"- \`%h\` %s (%an)" || true)
+            BODY_FILE="$RUNNER_TEMP/release-body.md"
+            {
+              echo "## LotusGram Desktop ${RELEASE_TAG} (Windows x64)"
+              echo ""
+              echo "- **Version:** \`${APP_VERSION}\`"
+              echo "- **Branch:** \`${GITHUB_REF_NAME}\`"
+              echo "- **Commit:** \`${GITHUB_SHA}\`"
+              echo "- **Config:** \`Release\`"
+              echo "- **Binary size:** ${BIN_SIZE} | **Archive size:** ${ZIP_SIZE}"
+              echo ""
+              echo "### Recent changes"
+              echo "${RECENT_COMMITS}"
+            } > "$BODY_FILE"
+            gh release create "$RELEASE_TAG" \
+              "$ZIP_FILE" "$SUM_FILE" \
+              --title "LotusGram ${RELEASE_TAG}" \
+              --notes-file "$BODY_FILE" \
+              --target "$GITHUB_SHA"
+          fi
