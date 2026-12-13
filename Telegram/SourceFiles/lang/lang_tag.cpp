@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "lang/lang_tag.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "core/credits_amount.h"
 #include "lang/lang_keys.h"
@@ -919,6 +920,10 @@ int NonZeroPartToInt(QString value) {
 
 ShortenedCount FormatCountToShort(int64 number, bool onlyK) {
 	auto result = ShortenedCount{ number };
+	if (LotusGram::Settings::instance().showExactNumbers()) {
+		result.string = FormatCountDecimal(number);
+		return result;
+	}
 	const auto abs = std::abs(number);
 	const auto shorten = [&](int64 divider, char multiplier) {
 		const auto sign = (number > 0) ? 1 : -1;

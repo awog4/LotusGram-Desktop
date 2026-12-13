@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/player/media_player_widget.h"
+#include "lotusgram/lotusgram_music_player_box.h"
 
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -533,6 +534,8 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 					_showItemCallback(item);
 				}
 			}
+		} else if (_type == AudioMsgId::Type::Song) {
+			LotusGram::ShowMusicPlayerBox(_controller);
 		}
 	}
 }

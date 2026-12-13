@@ -48,6 +48,24 @@ public:
 	[[nodiscard]] bool markReadAfterSend() const { return _markReadAfterSend; }
 	void setMarkReadAfterSend(bool value);
 
+	[[nodiscard]] bool useScheduledMessages() const {
+		return _useScheduledMessages;
+	}
+	void setUseScheduledMessages(bool value);
+
+	// Appearance & Formatting
+	[[nodiscard]] bool liquidGlassEnabled() const {
+		return _liquidGlassEnabled;
+	}
+	void setLiquidGlassEnabled(bool value);
+	[[nodiscard]] rpl::producer<bool> liquidGlassEnabledValue() const;
+
+	[[nodiscard]] bool showExactNumbers() const { return _showExactNumbers; }
+	void setShowExactNumbers(bool value);
+
+	[[nodiscard]] bool showSecondsInTime() const { return _showSecondsInTime; }
+	void setShowSecondsInTime(bool value);
+
 	[[nodiscard]] bool isGhostModeActive() const;
 	void setGhostModeEnabled(bool enabled);
 	[[nodiscard]] rpl::producer<bool> ghostModeActiveValue() const;
@@ -88,6 +106,12 @@ private:
 	bool _sendUploadProgress = true;
 	bool _sendOfflinePacketAfterOnline = false;
 	bool _markReadAfterSend = true;
+	bool _useScheduledMessages = false;
+
+	// Appearance & Formatting
+	bool _liquidGlassEnabled = false;
+	bool _showExactNumbers = false;
+	bool _showSecondsInTime = false;
 
 	// Discord RPC & Music
 	bool _discordRpcEnabled = true;
@@ -97,6 +121,7 @@ private:
 	bool _showListeningInProfile = true;
 
 	rpl::variable<bool> _ghostModeActive = false;
+	rpl::variable<bool> _liquidGlassVar = false;
 	rpl::event_stream<> _changes;
 };
 

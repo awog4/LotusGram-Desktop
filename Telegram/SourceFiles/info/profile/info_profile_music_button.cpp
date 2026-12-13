@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_music_button.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "ui/effects/animation_value.h"
 #include "ui/color_contrast.h"
@@ -55,9 +56,22 @@ void PaintPillBackground(
 		const PillColors &colors) {
 	auto hq = PainterHighQualityEnabler(p);
 	const auto radius = rect.height() / 2.;
-	p.setPen(Qt::NoPen);
-	p.setBrush(colors.fill);
-	p.drawRoundedRect(rect, radius, radius);
+	if (LotusGram::Settings::instance().liquidGlassEnabled()) {
+		QLinearGradient glass(0, rect.top(), 0, rect.bottom());
+		auto topFill = colors.fill;
+		topFill.setAlpha(std::min(255, topFill.alpha() + 28));
+		auto botFill = colors.fill;
+		botFill.setAlpha(std::max(40, botFill.alpha() - 20));
+		glass.setColorAt(0.0, topFill);
+		glass.setColorAt(1.0, botFill);
+		p.setBrush(glass);
+		p.setPen(QPen(QColor(255, 255, 255, 72), 1.0));
+		p.drawRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+	} else {
+		p.setPen(Qt::NoPen);
+		p.setBrush(colors.fill);
+		p.drawRoundedRect(rect, radius, radius);
+	}
 }
 
 int PillTextBaseline() {

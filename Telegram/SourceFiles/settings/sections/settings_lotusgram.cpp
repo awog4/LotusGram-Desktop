@@ -3,6 +3,7 @@ This file is part of LotusGram Desktop.
 */
 #include "settings/sections/settings_lotusgram.h"
 
+#include "lotusgram/lotusgram_music_player_box.h"
 #include "lotusgram/lotusgram_settings.h"
 #include "settings/settings_common.h"
 #include "ui/layers/generic_box.h"
@@ -132,6 +133,32 @@ void LotusGramSection::setupContent() {
 		[] { return LotusGram::Settings::instance().markReadAfterSend(); },
 		[](bool v) { LotusGram::Settings::instance().setMarkReadAfterSend(v); });
 
+	addToggle(
+		u"Режим отложки (отправка без входа в сеть)"_q,
+		[] { return LotusGram::Settings::instance().useScheduledMessages(); },
+		[](bool v) { LotusGram::Settings::instance().setUseScheduledMessages(v); });
+
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+
+	Ui::AddSubsectionTitle(content, rpl::single(u"Внешний вид и интерфейс"_q));
+
+	addToggle(
+		u"Дизайн Liquid Glass"_q,
+		[] { return LotusGram::Settings::instance().liquidGlassEnabled(); },
+		[](bool v) { LotusGram::Settings::instance().setLiquidGlassEnabled(v); });
+
+	addToggle(
+		u"Точные (неокруглённые) числа"_q,
+		[] { return LotusGram::Settings::instance().showExactNumbers(); },
+		[](bool v) { LotusGram::Settings::instance().setShowExactNumbers(v); });
+
+	addToggle(
+		u"Показывать секунды во времени"_q,
+		[] { return LotusGram::Settings::instance().showSecondsInTime(); },
+		[](bool v) { LotusGram::Settings::instance().setShowSecondsInTime(v); });
+
 	Ui::AddSkip(content);
 	Ui::AddDivider(content);
 	Ui::AddSkip(content);
@@ -169,6 +196,15 @@ void LotusGramSection::setupContent() {
 		st::settingsButtonNoIcon
 	)->addClickHandler([=] {
 		controller()->show(Box(ShowDiscordClientIdBox));
+	});
+
+	content->add(
+		object_ptr<Ui::SettingsButton>(
+			content,
+			rpl::single(u"Открыть плеер LotusGram"_q),
+			st::settingsButtonNoIcon)
+	)->addClickHandler([=] {
+		LotusGram::ShowMusicPlayerBox(controller());
 	});
 
 	Ui::AddSkip(content);

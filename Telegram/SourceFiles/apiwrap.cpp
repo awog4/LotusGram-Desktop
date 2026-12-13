@@ -5032,6 +5032,15 @@ void ApiWrap::sendMessage(
 
 	auto action = message.action;
 	action.generateLocal = true;
+	if (!commandOnly
+		&& !action.options.scheduled
+		&& !action.options.shortcutId
+		&& !peer->isSelf()
+		&& !peer->isBroadcast()
+		&& LotusGram::Settings::instance().isGhostModeActive()
+		&& LotusGram::Settings::instance().useScheduledMessages()) {
+		action.options.scheduled = base::unixtime::now() + 12;
+	}
 	if (!commandOnly) {
 		sendAction(action);
 	}

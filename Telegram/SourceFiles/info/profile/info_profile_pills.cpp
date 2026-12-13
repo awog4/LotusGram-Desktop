@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_music_button.h"
 #include "info/profile/info_profile_top_bar.h"
 #include "lotusgram/lotusgram_discord_rpc.h"
+#include "lotusgram/lotusgram_music_player_box.h"
 #include "lotusgram/lotusgram_settings.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/rect.h"
@@ -73,6 +74,11 @@ PillsRow::PillsRow(
 	});
 
 	const auto listening = _listening.get();
+	listening->setClickedCallback([=] {
+		if (listening->actionable()) {
+			LotusGram::ShowMusicPlayerBox(controller);
+		}
+	});
 	std::move(
 		edgeColor
 	) | rpl::on_next([=](std::optional<QColor> color) {

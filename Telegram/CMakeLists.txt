@@ -2209,6 +2209,10 @@ PRIVATE
     settings/sections/settings_local_passcode.h
     lotusgram/lotusgram_discord_rpc.cpp
     lotusgram/lotusgram_discord_rpc.h
+    lotusgram/lotusgram_liquid_glass.cpp
+    lotusgram/lotusgram_liquid_glass.h
+    lotusgram/lotusgram_music_player_box.cpp
+    lotusgram/lotusgram_music_player_box.h
     lotusgram/lotusgram_settings.cpp
     lotusgram/lotusgram_settings.h
     settings/sections/settings_local_storage.cpp

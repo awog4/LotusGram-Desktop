@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/main_window.h"
+#include "lotusgram/lotusgram_liquid_glass.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "api/api_updates.h"
 #include "apiwrap.h"
@@ -428,6 +430,11 @@ MainWindow::MainWindow(not_null<Controller*> controller)
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
 		updatePalette();
+	}, lifetime());
+
+	LotusGram::Settings::instance().liquidGlassEnabledValue(
+	) | rpl::on_next([=](bool enabled) {
+		LotusGram::ApplyLiquidGlass(this, enabled);
 	}, lifetime());
 
 	Core::App().unreadBadgeChanges(

@@ -365,6 +365,16 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	const auto showOther = builder.showOther();
 
+	builder.addSectionButton({
+		.title = rpl::single(u"LotusGram"_q),
+		.targetSection = LotusGramId(),
+		.icon = { &st::menuIconExperimental },
+		.keywords = { u"lotusgram"_q, u"ghost"_q, u"discord"_q, u"rpc"_q, u"liquid"_q, u"glass"_q, u"призрак"_q },
+	});
+	builder.addSkip();
+	builder.addDivider();
+	builder.addSkip();
+
 	if (!session->supportMode()) {
 		builder.addButton({
 			.title = tr::lng_settings_my_account(),
@@ -431,13 +441,6 @@ void BuildSectionButtons(SectionBuilder &builder) {
 			.shown = std::move(shownProducer),
 		});
 	}
-
-	builder.addSectionButton({
-		.title = rpl::single(u"LotusGram"_q),
-		.targetSection = LotusGramId(),
-		.icon = { &st::menuIconExperimental },
-		.keywords = { u"lotusgram"_q, u"ghost"_q, u"discord"_q, u"rpc"_q, u"призрак"_q },
-	});
 
 	builder.addSectionButton({
 		.title = tr::lng_settings_advanced(),

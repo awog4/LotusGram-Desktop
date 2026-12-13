@@ -52,6 +52,11 @@ void Settings::load() {
 	_sendOfflinePacketAfterOnline = obj.value(
 		QStringLiteral("sendOfflinePacketAfterOnline")).toBool(false);
 	_markReadAfterSend = obj.value(QStringLiteral("markReadAfterSend")).toBool(true);
+	_useScheduledMessages = obj.value(QStringLiteral("useScheduledMessages")).toBool(false);
+
+	_liquidGlassEnabled = obj.value(QStringLiteral("liquidGlassEnabled")).toBool(false);
+	_showExactNumbers = obj.value(QStringLiteral("showExactNumbers")).toBool(false);
+	_showSecondsInTime = obj.value(QStringLiteral("showSecondsInTime")).toBool(false);
 
 	_discordRpcEnabled = obj.value(QStringLiteral("discordRpcEnabled")).toBool(true);
 	_discordRpcShowMusic = obj.value(QStringLiteral("discordRpcShowMusic")).toBool(true);
@@ -64,6 +69,7 @@ void Settings::load() {
 		QStringLiteral("showListeningInProfile")).toBool(true);
 
 	_ghostModeActive = isGhostModeActive();
+	_liquidGlassVar = _liquidGlassEnabled;
 }
 
 void Settings::save() const {
@@ -76,6 +82,11 @@ void Settings::save() const {
 		QStringLiteral("sendOfflinePacketAfterOnline"),
 		_sendOfflinePacketAfterOnline);
 	obj.insert(QStringLiteral("markReadAfterSend"), _markReadAfterSend);
+	obj.insert(QStringLiteral("useScheduledMessages"), _useScheduledMessages);
+
+	obj.insert(QStringLiteral("liquidGlassEnabled"), _liquidGlassEnabled);
+	obj.insert(QStringLiteral("showExactNumbers"), _showExactNumbers);
+	obj.insert(QStringLiteral("showSecondsInTime"), _showSecondsInTime);
 
 	obj.insert(QStringLiteral("discordRpcEnabled"), _discordRpcEnabled);
 	obj.insert(QStringLiteral("discordRpcShowMusic"), _discordRpcShowMusic);
@@ -91,6 +102,7 @@ void Settings::save() const {
 
 void Settings::notifyChanged() {
 	_ghostModeActive = isGhostModeActive();
+	_liquidGlassVar = _liquidGlassEnabled;
 	save();
 	_changes.fire({});
 }
@@ -154,6 +166,38 @@ void Settings::setSendOfflinePacketAfterOnline(bool value) {
 void Settings::setMarkReadAfterSend(bool value) {
 	if (_markReadAfterSend != value) {
 		_markReadAfterSend = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setUseScheduledMessages(bool value) {
+	if (_useScheduledMessages != value) {
+		_useScheduledMessages = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setLiquidGlassEnabled(bool value) {
+	if (_liquidGlassEnabled != value) {
+		_liquidGlassEnabled = value;
+		notifyChanged();
+	}
+}
+
+rpl::producer<bool> Settings::liquidGlassEnabledValue() const {
+	return _liquidGlassVar.value();
+}
+
+void Settings::setShowExactNumbers(bool value) {
+	if (_showExactNumbers != value) {
+		_showExactNumbers = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setShowSecondsInTime(bool value) {
+	if (_showSecondsInTime != value) {
+		_showSecondsInTime = value;
 		notifyChanged();
 	}
 }
