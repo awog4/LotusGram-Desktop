@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 
+#include <QtGui/QPainterPath>
+
 #include "styles/style_info.h"
 #include "styles/style_info_profile_top_bar.h"
 
@@ -129,6 +131,20 @@ void MusicButton::updateData(MusicButtonData data) {
 	update();
 }
 
+void MusicButton::setCover(QImage cover) {
+	const auto hadCover = !_cover.isNull();
+	const auto hasCover = !cover.isNull();
+	_cover = std::move(cover);
+	_cache = QImage();
+	if (hadCover != hasCover) {
+		const auto chrome = chromeWidth();
+		setMinimumWidth(chrome);
+		refreshShares(width());
+		setNaturalWidth(chrome + _performer.maxWidth() + _title.maxWidth());
+	}
+	update();
+}
+
 void MusicButton::setOverrideBg(std::optional<QColor> color) {
 	if (_overrideBg == color) {
 		return;
@@ -159,8 +175,11 @@ bool MusicButton::actionable() const {
 
 int MusicButton::chromeWidth() const {
 	const auto &padding = st::infoProfileBalancePillPadding;
+	const auto leading = _cover.isNull()
+		? _noteWidth
+		: (20 + 6);
 	return padding.left()
-		+ _noteWidth
+		+ leading
 		+ _textSkip
 		+ st::infoProfileBalancePillArrowSkip
 		+ st::infoProfileBalancePillArrow.width()
@@ -212,10 +231,38 @@ void MusicButton::validateCache() {
 	auto p = QPainter(&_cache);
 	const auto &padding = st::infoProfileBalancePillPadding;
 	auto left = padding.left();
-	p.setPen(_colors.primary);
-	p.setFont(st::infoProfileBalancePillLabelFont);
-	p.drawText(left, _baseline, _noteSymbol);
-	left += _noteWidth;
+	if (!_cover.isNull()) {
+		PainterHighQualityEnabler hq(p);
+		const auto coverSize = 20;
+		const auto coverX = std::max(4, left - 2);
+		const auto coverY = (height() - coverSize) / 2;
+		const QRectF coverRect(coverX, coverY, coverSize, coverSize);
+		const auto scaled = _cover.scaled(
+			int(coverSize * ratio),
+			int(coverSize * ratio),
+			Qt::KeepAspectRatioByExpanding,
+			Qt::SmoothTransformation);
+		const auto sx = (scaled.width() - int(coverSize * ratio)) / 2;
+		const auto sy = (scaled.height() - int(coverSize * ratio)) / 2;
+		p.save();
+		QPainterPath clip;
+		clip.addRoundedRect(coverRect, 6.0, 6.0);
+		p.setClipPath(clip);
+		p.drawImage(
+			coverRect,
+			scaled,
+			QRect(sx, sy, int(coverSize * ratio), int(coverSize * ratio)));
+		p.restore();
+		p.setPen(QPen(QColor(255, 255, 255, 70), 0.9));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(coverRect, 6.0, 6.0);
+		left = coverX + coverSize + 6;
+	} else {
+		p.setPen(_colors.primary);
+		p.setFont(st::infoProfileBalancePillLabelFont);
+		p.drawText(left, _baseline, _noteSymbol);
+		left += _noteWidth;
+	}
 	paintRun(p, _performer, left, _performerShare, _colors.primary);
 	left += _performerShare + _textSkip;
 	paintRun(p, _title, left, _titleShare, _colors.secondary);

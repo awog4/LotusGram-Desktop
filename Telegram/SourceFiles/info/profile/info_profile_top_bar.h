@@ -197,6 +197,8 @@ private:
 	void setupPills(
 		not_null<Window::SessionController*> controller,
 		Fn<void()> showSavedMusic);
+	void setupLotusBadge(not_null<Window::SessionController*> controller);
+	void refreshLotusBadge();
 	void applyPillsReserve(int reserve);
 	void openBoostsSectionForStory(
 		not_null<Window::SessionController*> controller);
@@ -356,6 +358,8 @@ private:
 	QRect _lastUserpicRect;
 
 	base::unique_qptr<Ui::AbstractButton> _userpicButton;
+	base::unique_qptr<Ui::AbstractButton> _lotusBadge;
+	QImage _lotusBadgeIcon;
 
 	Ui::PeerUserpicView _userpicView;
 	InMemoryKey _userpicUniqueKey;

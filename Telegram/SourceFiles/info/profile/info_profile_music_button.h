@@ -37,6 +37,7 @@ public:
 	~MusicButton();
 
 	void updateData(MusicButtonData data);
+	void setCover(QImage cover);
 	void setOverrideBg(std::optional<QColor> color);
 	void setOpacity(float64 opacity);
 	[[nodiscard]] bool actionable() const;
@@ -59,6 +60,7 @@ private:
 	Ui::Text::String _title;
 	std::optional<QColor> _overrideBg;
 	PillColors _colors;
+	QImage _cover;
 	QImage _cache;
 
 	const QString _noteSymbol;

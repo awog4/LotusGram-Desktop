@@ -4,6 +4,8 @@ This file is part of LotusGram Desktop.
 #include "settings/sections/settings_lotusgram.h"
 
 #include "lotusgram/lotusgram_music_player_box.h"
+#include "lotusgram/lotusgram_player_window.h"
+#include "lotusgram/lotusgram_server.h"
 #include "lotusgram/lotusgram_settings.h"
 #include "settings/settings_common.h"
 #include "ui/layers/generic_box.h"
@@ -181,9 +183,28 @@ void LotusGramSection::setupContent() {
 		[](bool v) { LotusGram::Settings::instance().setDiscordRpcShowIdle(v); });
 
 	addToggle(
-		u"Показывать «Слушает:» в профиле над любимым треком"_q,
+		u"Показывать «Слушает ·» с обложкой в профиле"_q,
 		[] { return LotusGram::Settings::instance().showListeningInProfile(); },
 		[](bool v) { LotusGram::Settings::instance().setShowListeningInProfile(v); });
+
+	addToggle(
+		u"Передавать текущий трек на сервер (Now Playing)"_q,
+		[] { return LotusGram::Settings::instance().shareListeningStatus(); },
+		[](bool v) { LotusGram::Settings::instance().setShareListeningStatus(v); });
+
+	addToggle(
+		u"Скрывать играющий трек в режиме призрака"_q,
+		[] { return LotusGram::Settings::instance().hideListeningInGhost(); },
+		[](bool v) { LotusGram::Settings::instance().setHideListeningInGhost(v); });
+
+	AddButtonWithLabel(
+		content,
+		rpl::single(u"Открыть плеер LotusGram (MD3)"_q),
+		rpl::single(u"Окно"_q),
+		st::settingsButtonNoIcon
+	)->addClickHandler([=] {
+		LotusGram::ModernPlayerWindow::Show(controller());
+	});
 
 	AddButtonWithLabel(
 		content,
@@ -198,13 +219,33 @@ void LotusGramSection::setupContent() {
 		controller()->show(Box(ShowDiscordClientIdBox));
 	});
 
-	content->add(
-		object_ptr<Ui::SettingsButton>(
-			content,
-			rpl::single(u"Открыть плеер LotusGram"_q),
-			st::settingsButtonNoIcon)
+	AddButtonWithLabel(
+		content,
+		rpl::single(u"Компактный плеер (окно чата)"_q),
+		rpl::single(u"Открыть"_q),
+		st::settingsButtonNoIcon
 	)->addClickHandler([=] {
 		LotusGram::ShowMusicPlayerBox(controller());
+	});
+
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+
+	Ui::AddSubsectionTitle(content, rpl::single(u"Серверные метки LotusGram"_q));
+
+	addToggle(
+		u"Показывать серверные метки профилей"_q,
+		[] { return LotusGram::Settings::instance().showServerBadges(); },
+		[](bool v) { LotusGram::Settings::instance().setShowServerBadges(v); });
+
+	AddButtonWithLabel(
+		content,
+		rpl::single(u"Синхронизировать метки сейчас"_q),
+		rpl::single(u"Обновить"_q),
+		st::settingsButtonNoIcon
+	)->addClickHandler([=] {
+		LotusGram::ServerClient::instance().syncBadges(true);
 	});
 
 	Ui::AddSkip(content);

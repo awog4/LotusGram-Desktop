@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/application.h"
 #include "lotusgram/lotusgram_discord_rpc.h"
+#include "lotusgram/lotusgram_server.h"
 
 #include "data/data_abstract_structure.h"
 #include "data/data_channel.h"
@@ -307,6 +308,7 @@ Application::~Application() {
 
 	_mediaControlsManager = nullptr;
 
+	LotusGram::ServerClient::instance().stop();
 	LotusGram::DiscordRpc::instance().stop();
 	Media::Player::finish(_audio.get());
 	style::StopManager();
@@ -362,6 +364,7 @@ void Application::run() {
 	startSystemDarkModeViewer();
 	Media::Player::start(_audio.get());
 	LotusGram::DiscordRpc::instance().start();
+	LotusGram::ServerClient::instance().start();
 	Media::Encode::ClearStaleTempFiles();
 	Storage::ClearStaleArchiveFiles();
 	Webview::ClearStaleTemporaryStorage();

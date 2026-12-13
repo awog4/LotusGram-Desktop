@@ -23,6 +23,10 @@ template <typename Widget>
 class FadeWrap;
 } // namespace Ui
 
+namespace Data {
+class DocumentMedia;
+} // namespace Data
+
 namespace Media {
 enum class OrderMode;
 } // namespace Media
@@ -163,6 +167,9 @@ private:
 	std::unique_ptr<SpeedController> _speedController;
 
 	rpl::lifetime _playlistChangesLifetime;
+	QImage _miniCover;
+	QString _miniCoverKey;
+	std::shared_ptr<Data::DocumentMedia> _miniCoverMedia;
 
 };
 

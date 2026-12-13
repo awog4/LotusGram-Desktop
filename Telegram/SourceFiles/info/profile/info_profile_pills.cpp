@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_pills.h"
 
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
+#include "data/data_peer_id.h"
 #include "data/data_saved_music.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -14,10 +18,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_balance_pill.h"
 #include "info/profile/info_profile_music_button.h"
 #include "info/profile/info_profile_top_bar.h"
-#include "lotusgram/lotusgram_discord_rpc.h"
-#include "lotusgram/lotusgram_music_player_box.h"
+#include "lotusgram/lotusgram_now_playing_box.h"
+#include "lotusgram/lotusgram_server.h"
 #include "lotusgram/lotusgram_settings.h"
+#include "media/player/media_player_instance.h"
+#include "ui/image/image.h"
 #include "ui/text/format_song_document_name.h"
+
+#include <QtCore/QPointer>
 #include "ui/rect.h"
 #include "wallet/wallet_card_view.h"
 
@@ -74,11 +82,6 @@ PillsRow::PillsRow(
 	});
 
 	const auto listening = _listening.get();
-	listening->setClickedCallback([=] {
-		if (listening->actionable()) {
-			LotusGram::ShowMusicPlayerBox(controller);
-		}
-	});
 	std::move(
 		edgeColor
 	) | rpl::on_next([=](std::optional<QColor> color) {
@@ -86,34 +89,149 @@ PillsRow::PillsRow(
 		listening->setOverrideBg(color);
 	}, _lifetime);
 
-	if (user->isSelf()) {
-		rpl::combine(
-			LotusGram::DiscordRpc::instance().currentTrackTextValue(),
-			rpl::single(rpl::empty) | rpl::then(
-				LotusGram::Settings::instance().changes())
-		) | rpl::on_next([=](const QString &trackText, auto) {
-			if (!trackText.isEmpty()
-				&& LotusGram::Settings::instance().showListeningInProfile()) {
-				auto formatted = Ui::Text::FormatSongName(
-					QString(),
-					trackText,
-					u"Слушает:"_q);
-				formatted.setNoDash(true);
-				listening->updateData({ std::move(formatted) });
-				listening->show();
-			} else {
-				listening->hide();
+	const auto userId = peerToUser(user->id).bare;
+	const auto currentLocalCover = [=]() -> QImage {
+		if (!user->isSelf()) {
+			return QImage();
+		}
+		if (const auto player = ::Media::Player::instance()) {
+			const auto current = player->current(AudioMsgId::Type::Song);
+			if (const auto doc = current.audio(); doc && doc->hasThumbnail()) {
+				const auto view = doc->createMediaView();
+				view->thumbnailWanted(current.contextId());
+				if (const auto thumb = view->thumbnail()) {
+					return thumb->original();
+				}
 			}
-		}, _lifetime);
-	}
+		}
+		return QImage();
+	};
 
+	const auto activeRpcTrack = std::make_shared<std::optional<LotusGram::RpcTrackInfo>>();
+	const auto activeRpcCover = std::make_shared<QImage>();
+	const auto lastCoverKey = std::make_shared<QString>();
+
+	listening->setClickedCallback([=] {
+		if (listening->actionable() && *activeRpcTrack) {
+			auto cover = *activeRpcCover;
+			if (cover.isNull()) {
+				cover = currentLocalCover();
+			}
+			LotusGram::ShowNowPlayingBox(controller, **activeRpcTrack, cover);
+		}
+	});
+
+	const auto refreshListening = [=] {
+		const auto track = LotusGram::ServerClient::instance().trackForUser(userId);
+		if (track && track->isActive()
+			&& LotusGram::Settings::instance().showListeningInProfile()) {
+			*activeRpcTrack = *track;
+			auto formatted = Ui::Text::FormatSongName(
+				QString(),
+				track->displayLabel(),
+				u"Слушает ·"_q);
+			formatted.setNoDash(true);
+			listening->updateData({ std::move(formatted) });
+
+			auto cover = currentLocalCover();
+			if (cover.isNull() && !track->coverUrl.isEmpty()) {
+				cover = LotusGram::ServerClient::instance().cachedCoverForUrl(track->coverUrl);
+			}
+			const auto trackKey = track->artist + QStringLiteral("::") + track->title;
+			if (!cover.isNull()) {
+				*activeRpcCover = cover;
+				*lastCoverKey = trackKey;
+				listening->setCover(cover);
+			} else if (*lastCoverKey != trackKey) {
+				*lastCoverKey = trackKey;
+				*activeRpcCover = QImage();
+				listening->setCover(QImage());
+				const auto guard = QPointer<MusicButton>(listening);
+				if (!track->coverUrl.isEmpty()) {
+					LotusGram::ServerClient::instance().fetchCoverByUrl(
+						track->coverUrl,
+						[guard, activeRpcCover, lastCoverKey, trackKey](QImage img) {
+							if (guard && !img.isNull() && *lastCoverKey == trackKey) {
+								*activeRpcCover = img;
+								guard->setCover(img);
+							}
+						});
+				} else {
+					LotusGram::ServerClient::instance().fetchTrackCover(
+						track->artist,
+						track->title,
+						[guard, activeRpcCover, lastCoverKey, trackKey](QImage img, QString) {
+							if (guard && !img.isNull() && *lastCoverKey == trackKey) {
+								*activeRpcCover = img;
+								guard->setCover(img);
+							}
+						});
+				}
+			}
+			listening->show();
+		} else {
+			*activeRpcTrack = std::nullopt;
+			*activeRpcCover = QImage();
+			lastCoverKey->clear();
+			listening->setCover(QImage());
+			listening->hide();
+		}
+	};
+
+	LotusGram::ServerClient::instance().fetchUserTrack(userId, false);
+	refreshListening();
+
+	rpl::merge(
+		LotusGram::ServerClient::instance().rpcUpdated(
+		) | rpl::filter([=](uint64 updated) {
+			return updated == userId;
+		}) | rpl::to_empty,
+		LotusGram::Settings::instance().changes()
+	) | rpl::on_next([=] {
+		refreshListening();
+	}, _lifetime);
+
+	const auto savedMusicMedia = std::make_shared<std::shared_ptr<Data::DocumentMedia>>();
 	ProfileMusicValue(
 		user
 	) | rpl::on_next([=](DocumentData *document) {
 		if (document) {
 			music->updateData({ Ui::Text::FormatSongNameFor(document) });
+			QImage cover;
+			if (document->hasThumbnail()) {
+				const auto view = document->createMediaView();
+				*savedMusicMedia = view;
+				view->thumbnailWanted(Data::FileOrigin());
+				if (const auto thumb = view->thumbnail()) {
+					cover = thumb->original();
+				}
+			} else {
+				*savedMusicMedia = nullptr;
+			}
+			music->setCover(cover);
+			if (cover.isNull()) {
+				QString artist;
+				QString title;
+				if (const auto song = document->song()) {
+					artist = song->performer.trimmed();
+					title = song->title.trimmed();
+				}
+				if (!title.isEmpty()) {
+					const auto guard = QPointer<MusicButton>(music);
+					LotusGram::ServerClient::instance().fetchTrackCover(
+						artist,
+						title,
+						[guard](QImage img, QString) {
+							if (guard && !img.isNull()) {
+								guard->setCover(img);
+							}
+						});
+				}
+			}
 			music->show();
 		} else {
+			*savedMusicMedia = nullptr;
+			music->setCover(QImage());
 			music->hide();
 		}
 	}, _lifetime);

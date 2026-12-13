@@ -2207,12 +2207,20 @@ PRIVATE
     settings/settings_intro.h
     settings/sections/settings_local_passcode.cpp
     settings/sections/settings_local_passcode.h
+    lotusgram/lotusgram_badge_box.cpp
+    lotusgram/lotusgram_badge_box.h
     lotusgram/lotusgram_discord_rpc.cpp
     lotusgram/lotusgram_discord_rpc.h
     lotusgram/lotusgram_liquid_glass.cpp
     lotusgram/lotusgram_liquid_glass.h
     lotusgram/lotusgram_music_player_box.cpp
     lotusgram/lotusgram_music_player_box.h
+    lotusgram/lotusgram_now_playing_box.cpp
+    lotusgram/lotusgram_now_playing_box.h
+    lotusgram/lotusgram_player_window.cpp
+    lotusgram/lotusgram_player_window.h
+    lotusgram/lotusgram_server.cpp
+    lotusgram/lotusgram_server.h
     lotusgram/lotusgram_settings.cpp
     lotusgram/lotusgram_settings.h
     settings/sections/settings_local_storage.cpp

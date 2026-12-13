@@ -88,6 +88,26 @@ public:
 	}
 	void setShowListeningInProfile(bool value);
 
+	// LotusGram Server Badges & Music RPC
+	[[nodiscard]] bool showServerBadges() const {
+		return _showServerBadges;
+	}
+	void setShowServerBadges(bool value);
+
+	[[nodiscard]] bool shareListeningStatus() const {
+		return _shareListeningStatus;
+	}
+	void setShareListeningStatus(bool value);
+
+	[[nodiscard]] bool hideListeningInGhost() const {
+		return _hideListeningInGhost;
+	}
+	void setHideListeningInGhost(bool value);
+
+	[[nodiscard]] QString rpcClientToken() const {
+		return _rpcClientToken;
+	}
+
 	[[nodiscard]] rpl::producer<> changes() const { return _changes.events(); }
 
 private:
@@ -119,6 +139,12 @@ private:
 	bool _discordRpcShowIdle = true;
 	QString _discordRpcClientId = QStringLiteral("1359570425982943352");
 	bool _showListeningInProfile = true;
+
+	// Server Badges & Music RPC
+	bool _showServerBadges = true;
+	bool _shareListeningStatus = true;
+	bool _hideListeningInGhost = true;
+	QString _rpcClientToken;
 
 	rpl::variable<bool> _ghostModeActive = false;
 	rpl::variable<bool> _liquidGlassVar = false;

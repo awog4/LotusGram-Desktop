@@ -11,11 +11,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
+#include "lotusgram/lotusgram_player_window.h"
+#include "lotusgram/lotusgram_server.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_button.h"
@@ -23,6 +27,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "media/player/media_player_volume_controller.h"
 #include "media/view/media_view_playback_progress.h"
+#include "ui/image/image.h"
+#include "ui/painter.h"
+
+#include <QtCore/QPointer>
+#include <QtGui/QPainterPath>
 #include "ui/text/format_song_document_name.h"
 #include "ui/text/format_values.h"
 #include "ui/widgets/buttons.h"
@@ -458,6 +467,38 @@ void Widget::paintEvent(QPaintEvent *e) {
 	if (!fill.isEmpty()) {
 		p.fillRect(fill, st::mediaPlayerBg);
 	}
+	if (_type == AudioMsgId::Type::Song && !_miniCover.isNull()) {
+		PainterHighQualityEnabler hq(p);
+		auto coverLeft = st::mediaPlayerPlayLeft + _playPause->width();
+		if (_previousTrack) {
+			coverLeft += _previousTrack->width()
+				+ st::mediaPlayerPlaySkip
+				+ _nextTrack->width()
+				+ st::mediaPlayerPlaySkip;
+		}
+		coverLeft += st::mediaPlayerPadding;
+		const auto coverSize = 26;
+		const auto coverTop = (st::mediaPlayerHeight - coverSize) / 2;
+		const QRectF coverRect(coverLeft, coverTop, coverSize, coverSize);
+		const auto ratio = style::DevicePixelRatio();
+		const auto px = int(coverSize * ratio);
+		const auto scaled = _miniCover.scaled(
+			px,
+			px,
+			Qt::KeepAspectRatioByExpanding,
+			Qt::SmoothTransformation);
+		const auto sx = (scaled.width() - px) / 2;
+		const auto sy = (scaled.height() - px) / 2;
+		p.save();
+		QPainterPath clip;
+		clip.addRoundedRect(coverRect, 7.0, 7.0);
+		p.setClipPath(clip);
+		p.drawImage(coverRect, scaled, QRect(sx, sy, px, px));
+		p.restore();
+		p.setPen(QPen(QColor(255, 255, 255, 45), 0.8));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(coverRect, 7.0, 7.0);
+	}
 }
 
 void Widget::enterEventHook(QEnterEvent *e) {
@@ -535,7 +576,8 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 				}
 			}
 		} else if (_type == AudioMsgId::Type::Song) {
-			LotusGram::ShowMusicPlayerBox(_controller);
+			_togglePlaylistRequests.fire(false);
+			LotusGram::ModernPlayerWindow::Show(_controller);
 		}
 	}
 }
@@ -553,10 +595,11 @@ void Widget::updateOverLabelsState(QPoint pos) {
 
 void Widget::updateOverLabelsState(bool over) {
 	_labelsOver = over;
-	const auto pressShowsItem = _labelsOver
+	const auto pressShowsAction = _labelsOver
 		&& ((_type == AudioMsgId::Type::Voice)
+			|| (_type == AudioMsgId::Type::Song)
 			|| _lastSongFromAnotherSession);
-	setCursor(pressShowsItem ? style::cur_pointer : style::cur_default);
+	setCursor(pressShowsAction ? style::cur_pointer : style::cur_default);
 	_togglePlaylistRequests.fire(over && (_type == AudioMsgId::Type::Song));
 }
 
@@ -579,6 +622,9 @@ int Widget::getNameLeft() const {
 		result += _previousTrack->width() + st::mediaPlayerPlaySkip + _nextTrack->width() + st::mediaPlayerPlaySkip;
 	}
 	result += st::mediaPlayerPadding;
+	if (_type == AudioMsgId::Type::Song && !_miniCover.isNull()) {
+		result += 26 + 8;
+	}
 	return result;
 }
 
@@ -778,8 +824,45 @@ void Widget::handleSongChange() {
 			.textWithEntities(true);
 	}
 	_nameLabel->setMarkedText(textWithEntities);
+	_miniCover = QImage();
+	_miniCoverMedia = nullptr;
+	_miniCoverKey.clear();
+	if (_type == AudioMsgId::Type::Song) {
+		QString artist;
+		QString title;
+		if (const auto song = document->song()) {
+			artist = song->performer.trimmed();
+			title = song->title.trimmed();
+		}
+		if (title.isEmpty()) {
+			title = Ui::Text::FormatSongNameFor(document).string();
+		}
+		_miniCoverKey = artist.toLower() + QStringLiteral("::") + title.toLower();
+		if (document->hasThumbnail()) {
+			_miniCoverMedia = document->createMediaView();
+			_miniCoverMedia->thumbnailWanted(current.contextId());
+			if (const auto thumb = _miniCoverMedia->thumbnail()) {
+				_miniCover = thumb->original();
+			}
+		}
+		if (_miniCover.isNull() && !title.isEmpty()) {
+			const auto guard = QPointer<Widget>(this);
+			const auto expectedKey = _miniCoverKey;
+			LotusGram::ServerClient::instance().fetchTrackCover(
+				artist,
+				title,
+				[guard, expectedKey](QImage img, QString) {
+					if (guard && guard->_miniCoverKey == expectedKey && !img.isNull()) {
+						guard->_miniCover = std::move(img);
+						guard->updateLabelsGeometry();
+						guard->update();
+					}
+				});
+		}
+	}
 	handlePlaylistUpdate();
 	updateLabelsGeometry();
+	update();
 }
 
 void Widget::handlePlaylistUpdate() {

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/player/media_player_instance.h"
 
+#include "ui/text/format_song_document_name.h"
+
 #include "base/options.h"
 #include "base/power_save_blocker.h"
 #include "base/random.h"
@@ -857,6 +859,65 @@ bool Instance::nextAvailable(AudioMsgId::Type type) const {
 	return (order(data) == OrderMode::Reverse)
 		? (*data->playlistIndex > 0)
 		: (*data->playlistIndex + 1 < data->playlistSlice->size());
+}
+
+QString Instance::playlistTitle(AudioMsgId::Type type) const {
+	const auto data = getData(type);
+	if (!data || !data->history) {
+		return QStringLiteral("LotusGram Player");
+	}
+	if (data->history->peer->isSelf()) {
+		return QStringLiteral("Избранное");
+	}
+	const auto name = data->history->peer->name();
+	return name.isEmpty() ? QStringLiteral("Плейлист") : name;
+}
+
+std::vector<Instance::QueueItem> Instance::playlistSnapshot(
+		AudioMsgId::Type type,
+		int limit) const {
+	std::vector<QueueItem> result;
+	const auto data = getData(type);
+	if (!data || !data->history || !data->playlistSlice) {
+		return result;
+	}
+	const auto total = int(data->playlistSlice->size());
+	if (total <= 0) {
+		return result;
+	}
+	const auto currentIdx = data->playlistIndex.value_or(0);
+	const auto half = std::max(1, limit / 2);
+	auto start = std::max(0, currentIdx - half);
+	auto end = std::min(total, start + limit);
+	start = std::max(0, end - limit);
+
+	result.reserve(end - start);
+	for (auto idx = end - 1; idx >= start; --idx) {
+		const auto fullId = (*data->playlistSlice)[idx];
+		const auto item = data->history->owner().message(fullId);
+		if (!item) {
+			continue;
+		}
+		const auto media = item->media();
+		const auto doc = media ? media->document() : nullptr;
+		if (!doc || !doc->isSong()) {
+			continue;
+		}
+		QueueItem q;
+		q.audioId = AudioMsgId(doc, fullId);
+		if (const auto song = doc->song()) {
+			q.title = song->title.trimmed();
+			q.artist = song->performer.trimmed();
+		}
+		if (q.title.isEmpty()) {
+			q.title = Ui::Text::FormatSongNameFor(doc).string();
+		}
+		q.durationSec = int(doc->duration() / 1000);
+		q.isCurrent = (data->current.contextId() == fullId
+			&& data->current.audio() == doc);
+		result.push_back(std::move(q));
+	}
+	return result;
 }
 
 rpl::producer<> Media::Player::Instance::playlistChanges(

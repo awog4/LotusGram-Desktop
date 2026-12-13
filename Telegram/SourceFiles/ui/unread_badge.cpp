@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
+#include "lotusgram/lotusgram_server.h"
 #include "main/main_session.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/painter.h"
@@ -306,6 +307,30 @@ int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 	const auto paintStar = premiumStar && !paintVerify;
 
 	auto result = 0;
+	const auto paintLotusBadge = [&] {
+		const auto lotus = LotusGram::ServerClient::instance().badgeForPeer(peer);
+		if (!lotus) {
+			return 0;
+		}
+		const auto icon = LotusGram::ServerClient::instance().badgeIcon(lotus->iconUrl);
+		if (icon.isNull()) {
+			return 0;
+		}
+		const auto badgeSize = 16;
+		const auto skip = 4;
+		const auto totalW = skip + badgeSize;
+		const auto rectForName = descriptor.rectForName;
+		if (rectForName.width() < totalW) {
+			return 0;
+		}
+		const auto drawX = rectForName.x()
+			+ std::min(descriptor.nameWidth + result, rectForName.width() - totalW)
+			+ skip;
+		const auto drawY = rectForName.y() + (rectForName.height() - badgeSize) / 2;
+		PainterHighQualityEnabler hq(p);
+		p.drawImage(QRect(drawX, drawY, badgeSize, badgeSize), icon);
+		return totalW;
+	};
 	if (paintEmoji) {
 		auto &rectForName = descriptor.rectForName;
 		const auto verifyWidth = descriptor.verified->width();
@@ -314,6 +339,7 @@ int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 		}
 		result += drawPremiumEmojiStatus(p, descriptor);
 		if (!paintVerify) {
+			result += paintLotusBadge();
 			return result;
 		}
 		rectForName.setWidth(rectForName.width() + verifyWidth);
@@ -323,11 +349,15 @@ int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 	}
 	if (paintVerify) {
 		result += drawVerifyCheck(p, descriptor);
+		result += paintLotusBadge();
 		return result;
 	} else if (paintStar) {
-		return drawPremiumStar(p, descriptor);
+		result += drawPremiumStar(p, descriptor);
+		result += paintLotusBadge();
+		return result;
 	}
-	return 0;
+	result += paintLotusBadge();
+	return result;
 }
 
 int PeerBadge::drawTextBadge(

@@ -235,7 +235,7 @@ QIcon CreateIcon(Main::Session *session, bool returnNullIfDefault) {
 	}
 
 	const auto iconFromTheme = QIcon::fromTheme(
-		Platform::ApplicationIconName(),
+		u"lotusgram"_q,
 		officialIcon);
 
 	if (!Platform::IsX11()) {

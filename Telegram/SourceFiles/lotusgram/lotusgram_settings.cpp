@@ -9,6 +9,7 @@ This file is part of LotusGram Desktop.
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QUuid>
 
 namespace LotusGram {
 
@@ -36,12 +37,16 @@ void Settings::load() {
 
 	QFile file(settingsFilePath());
 	if (!file.open(QIODevice::ReadOnly)) {
+		_rpcClientToken = QUuid::createUuid().toString(QUuid::Id128);
 		_ghostModeActive = isGhostModeActive();
+		save();
 		return;
 	}
 	const auto doc = QJsonDocument::fromJson(file.readAll());
 	if (!doc.isObject()) {
+		_rpcClientToken = QUuid::createUuid().toString(QUuid::Id128);
 		_ghostModeActive = isGhostModeActive();
+		save();
 		return;
 	}
 	const auto obj = doc.object();
@@ -68,8 +73,25 @@ void Settings::load() {
 	_showListeningInProfile = obj.value(
 		QStringLiteral("showListeningInProfile")).toBool(true);
 
+	_showServerBadges = obj.value(
+		QStringLiteral("showServerBadges")).toBool(true);
+	_shareListeningStatus = obj.value(
+		QStringLiteral("shareListeningStatus")).toBool(true);
+	_hideListeningInGhost = obj.value(
+		QStringLiteral("hideListeningInGhost")).toBool(true);
+	_rpcClientToken = obj.value(
+		QStringLiteral("rpcClientToken")).toString().trimmed();
+	auto needSaveToken = false;
+	if (_rpcClientToken.isEmpty()) {
+		_rpcClientToken = QUuid::createUuid().toString(QUuid::Id128);
+		needSaveToken = true;
+	}
+
 	_ghostModeActive = isGhostModeActive();
 	_liquidGlassVar = _liquidGlassEnabled;
+	if (needSaveToken) {
+		save();
+	}
 }
 
 void Settings::save() const {
@@ -93,6 +115,10 @@ void Settings::save() const {
 	obj.insert(QStringLiteral("discordRpcShowIdle"), _discordRpcShowIdle);
 	obj.insert(QStringLiteral("discordRpcClientId"), _discordRpcClientId);
 	obj.insert(QStringLiteral("showListeningInProfile"), _showListeningInProfile);
+	obj.insert(QStringLiteral("showServerBadges"), _showServerBadges);
+	obj.insert(QStringLiteral("shareListeningStatus"), _shareListeningStatus);
+	obj.insert(QStringLiteral("hideListeningInGhost"), _hideListeningInGhost);
+	obj.insert(QStringLiteral("rpcClientToken"), _rpcClientToken);
 
 	QFile file(settingsFilePath());
 	if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -234,6 +260,27 @@ void Settings::setDiscordRpcClientId(const QString &value) {
 void Settings::setShowListeningInProfile(bool value) {
 	if (_showListeningInProfile != value) {
 		_showListeningInProfile = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setShowServerBadges(bool value) {
+	if (_showServerBadges != value) {
+		_showServerBadges = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setShareListeningStatus(bool value) {
+	if (_shareListeningStatus != value) {
+		_shareListeningStatus = value;
+		notifyChanged();
+	}
+}
+
+void Settings::setHideListeningInGhost(bool value) {
+	if (_hideListeningInGhost != value) {
+		_hideListeningInGhost = value;
 		notifyChanged();
 	}
 }

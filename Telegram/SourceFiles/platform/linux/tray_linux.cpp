@@ -88,8 +88,10 @@ QIcon IconGraphic::systemIcon() const {
 	}
 
 	const auto candidates = {
-		_new.monochrome ? PanelIconName(_new.counter, _new.muted) : QString(),
-		ApplicationIconName(),
+		_new.monochrome ? (u"lotusgram"_q + ((_new.counter > 0)
+			? (_new.muted ? u"-mute"_q : u"-attention"_q)
+			: QString()) + u"-symbolic"_q) : QString(),
+		u"lotusgram"_q,
 	};
 
 	for (const auto &candidate : candidates) {

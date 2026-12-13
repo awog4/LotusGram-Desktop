@@ -158,6 +158,18 @@ public:
 	[[nodiscard]] bool nextAvailable(AudioMsgId::Type type) const;
 	[[nodiscard]] bool previousAvailable(AudioMsgId::Type type) const;
 
+	struct QueueItem {
+		AudioMsgId audioId;
+		QString title;
+		QString artist;
+		int durationSec = 0;
+		bool isCurrent = false;
+	};
+	[[nodiscard]] QString playlistTitle(AudioMsgId::Type type) const;
+	[[nodiscard]] std::vector<QueueItem> playlistSnapshot(
+		AudioMsgId::Type type,
+		int limit = 80) const;
+
 	struct Switch {
 		AudioMsgId from;
 		FullMsgId to;

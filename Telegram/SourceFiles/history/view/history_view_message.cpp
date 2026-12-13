@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_message.h"
 
+#include "lotusgram/lotusgram_server.h"
+
 #include "api/api_suggest_post.h"
 #include "api/api_transcribes.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -2601,14 +2603,29 @@ void Message::paintFromName(
 	const auto statusWidth = _fromNameStatus
 		? st::dialogsPremiumIcon.icon.width()
 		: 0;
+	const auto lotusBadgeIcon = [&] {
+		if (!from) {
+			return QImage();
+		}
+		if (const auto info = LotusGram::ServerClient::instance().badgeForPeer(from)) {
+			return LotusGram::ServerClient::instance().badgeIcon(info->iconUrl);
+		}
+		return QImage();
+	}();
+	const auto lotusBadgeSize = 15;
+	const auto lotusBadgeSkip = 4;
+	const auto lotusBadgeWidth = lotusBadgeIcon.isNull()
+		? 0
+		: (lotusBadgeSkip + lotusBadgeSize);
+	const auto totalStatusWidth = statusWidth + lotusBadgeWidth;
 	const auto via = item->Get<HistoryMessageVia>();
 	const auto viaShown = via && !displayForwardedFrom() && via->width;
 	const auto viaSkipWidth = viaShown
 		? (via->width + st::msgServiceFont->spacew)
 		: 0;
 	const auto nameAvailableWidth = std::max(
-		((statusWidth && availableWidth > statusWidth)
-			? (availableWidth - statusWidth)
+		((totalStatusWidth && availableWidth > totalStatusWidth)
+			? (availableWidth - totalStatusWidth)
 			: availableWidth) - viaSkipWidth,
 		0);
 	if (statusWidth && availableWidth > statusWidth) {
@@ -2691,11 +2708,22 @@ void Message::paintFromName(
 				.elisionLines = 1,
 			});
 	}
+	if (lotusBadgeWidth > 0 && availableWidth > totalStatusWidth) {
+		const auto bx = availableLeft
+			+ nameWidth
+			+ (statusWidth ? statusWidth : 0)
+			+ lotusBadgeSkip;
+		const auto by = trect.top()
+			+ (st::msgNameFont->height - lotusBadgeSize) / 2;
+		PainterHighQualityEnabler hq(p);
+		p.drawImage(QRect(bx, by, lotusBadgeSize, lotusBadgeSize), lotusBadgeIcon);
+	}
 	const auto skipWidth = nameWidth
 		+ (_fromNameStatus
 			? (st::dialogsPremiumIcon.icon.width()
 				+ st::msgServiceFont->spacew)
 			: 0)
+		+ lotusBadgeWidth
 		+ st::msgServiceFont->spacew;
 	availableLeft += skipWidth;
 	availableWidth -= skipWidth;

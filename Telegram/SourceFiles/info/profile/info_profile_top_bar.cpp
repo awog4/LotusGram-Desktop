@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_top_bar.h"
 
+#include "lotusgram/lotusgram_badge_box.h"
+#include "lotusgram/lotusgram_server.h"
+
 #include "api/api_news_feed.h"
 #include "api/api_peer_colors.h"
 #include "api/api_peer_photo.h"
@@ -525,6 +528,7 @@ TopBar::TopBar(
 
 	bindStatus();
 	setupPills(controller, std::move(descriptor.showSavedMusic));
+	setupLotusBadge(controller);
 
 	_title->setContextCopyText(tr::lng_profile_copy_fullname(tr::now));
 	_title->setSelectable(true);
@@ -2225,6 +2229,9 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 	const auto verifiedWidget = _verified ? _verified->widget() : nullptr;
 	const auto badgeWidget = _badge ? _badge->widget() : nullptr;
 	const auto botVerifyWidget = _botVerify ? _botVerify->widget() : nullptr;
+	const auto lotusBadgeWidget = (_lotusBadge && !_lotusBadge->isHidden())
+		? _lotusBadge.get()
+		: nullptr;
 	auto badgesWidth = 0;
 	if (verifiedWidget) {
 		badgesWidth += verifiedWidget->width();
@@ -2232,10 +2239,13 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 	if (badgeWidget) {
 		badgesWidth += badgeWidget->width();
 	}
+	if (lotusBadgeWidget) {
+		badgesWidth += lotusBadgeWidget->width();
+	}
 	if (botVerifyWidget) {
 		badgesWidth += botVerifyWidget->width();
 	}
-	if (verifiedWidget || badgeWidget) {
+	if (verifiedWidget || badgeWidget || lotusBadgeWidget) {
 		badgesWidth += st::infoVerifiedCheckPosition.x();
 	}
 	const auto titleWidth = width()
@@ -2266,7 +2276,10 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 	if (badgeWidget) {
 		totalElementsWidth += badgeWidget->width();
 	}
-	if (verifiedWidget || badgeWidget) {
+	if (lotusBadgeWidget) {
+		totalElementsWidth += lotusBadgeWidget->width();
+	}
+	if (verifiedWidget || badgeWidget || lotusBadgeWidget) {
 		totalElementsWidth += st::infoVerifiedCheckPosition.x();
 	}
 	totalElementsWidth += botVerifySkip;
@@ -2294,6 +2307,78 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 			badgeLeft + (badgeWidget ? badgeWidget->width() : 0),
 			badgeTop,
 			badgeBottom);
+	}
+	if (lotusBadgeWidget) {
+		const auto lotusLeft = badgeLeft
+			+ (badgeWidget ? badgeWidget->width() : 0)
+			+ (verifiedWidget ? verifiedWidget->width() : 0)
+			+ st::infoVerifiedCheckPosition.x();
+		const auto lotusTop = badgeTop
+			+ ((badgeBottom - badgeTop) - lotusBadgeWidget->height()) / 2;
+		lotusBadgeWidget->moveToLeft(lotusLeft, lotusTop);
+	}
+}
+
+void TopBar::setupLotusBadge(not_null<Window::SessionController*> controller) {
+	if (_savedMessages || _topic) {
+		return;
+	}
+	_lotusBadge = base::make_unique_q<Ui::AbstractButton>(this);
+	_lotusBadge->resize(24, 24);
+	_lotusBadge->setCursor(style::cur_pointer);
+	_lotusBadge->hide();
+	_lotusBadge->paintRequest(
+	) | rpl::on_next([=] {
+		if (_lotusBadgeIcon.isNull()) {
+			return;
+		}
+		QPainter p(_lotusBadge.get());
+		PainterHighQualityEnabler hq(p);
+		p.drawImage(QRect(2, 2, 20, 20), _lotusBadgeIcon);
+	}, _lotusBadge->lifetime());
+	_lotusBadge->setClickedCallback([=, peer = _peer] {
+		if (const auto info = LotusGram::ServerClient::instance().badgeForPeer(peer)) {
+			LotusGram::ShowBadgeBox(controller, *info);
+		}
+	});
+
+	LotusGram::ServerClient::instance().syncBadges(false);
+	refreshLotusBadge();
+	LotusGram::ServerClient::instance().badgesUpdated(
+	) | rpl::on_next([=] {
+		refreshLotusBadge();
+	}, lifetime());
+}
+
+void TopBar::refreshLotusBadge() {
+	if (!_lotusBadge) {
+		return;
+	}
+	const auto info = LotusGram::ServerClient::instance().badgeForPeer(_peer);
+	if (!info) {
+		_lotusBadgeIcon = QImage();
+		if (!_lotusBadge->isHidden()) {
+			_lotusBadge->hide();
+			updateLabelsPosition();
+		}
+		return;
+	}
+	const auto icon = LotusGram::ServerClient::instance().badgeIcon(info->iconUrl);
+	_lotusBadgeIcon = icon;
+	_lotusBadge->setToolTip(
+		info->description.isEmpty()
+			? info->title
+			: (info->title + QStringLiteral(" — ") + info->description));
+	if (!icon.isNull()) {
+		if (_lotusBadge->isHidden()) {
+			_lotusBadge->show();
+			updateLabelsPosition();
+		} else {
+			_lotusBadge->update();
+		}
+	} else if (!_lotusBadge->isHidden()) {
+		_lotusBadge->hide();
+		updateLabelsPosition();
 	}
 }
 
