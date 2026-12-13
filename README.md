@@ -17,12 +17,13 @@
 ---
 
 ## Особенности
-* [Фича 1 — например, кастомная иконка и оформление]
-* [Фича 2 — например, отключение телеметрии / рекламы]
-* [Фича 3 — допишешь по мере добавления]
+* Режим призрака 
+* Кастомный плеер
+* Discord RPC
 
 ## Скачать
-Готовые сборки для **Windows (x64)** доступны в разделе [Releases](https://github.com/s313n3/LotusGram-Desktop/releases).
+Готовые сборки для **Windows (x64)** недоступны в разделе [Releases](https://github.com/s313n3/LotusGram-Desktop/releases).
+Потому-что я так сказал
 
 ## Сборка из исходников
 LotusGram основан на [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) и поддерживает сборку под **Windows**, **Linux** и **macOS**.
@@ -32,4 +33,4 @@ LotusGram основан на [Telegram Desktop](https://github.com/telegramdesk
 * [Инструкция по сборке для macOS](docs/building-xcode.md)
 
 ## Основа и лицензия
-Проект является форком официального [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) и распространяется под лицензией **GNU GPL v3 with OpenSSL exception**.
+LotusGram является форком официального [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) и распространяется под лицензией **GNU GPL v3 with OpenSSL exception**.
