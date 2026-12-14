@@ -242,7 +242,7 @@ jobs:
             echo ERROR: TDESKTOP_API_HASH secret is not set.
             exit /b 1
           )
-          cd %TBUILD%\%REPO_NAME%\Telegram
+          cd /d "%USERPROFILE%\TBuild\%REPO_NAME%\Telegram"
           python configure.py ^
             -G "Ninja Multi-Config" ^
             -D TDESKTOP_API_ID=%TDESKTOP_API_ID% ^
@@ -253,7 +253,11 @@ jobs:
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
           if errorlevel 1 exit /b 1
 
-          cmake --build ..\out --config Release --parallel 3
+          if exist C:\b rmdir C:\b
+          mklink /d C:\b "%USERPROFILE%\TBuild\%REPO_NAME%\out"
+          if errorlevel 1 exit /b 1
+
+          cmake --build C:\b --config Release --parallel 3
           if errorlevel 1 exit /b 1
 
       - name: Package portable zip.
