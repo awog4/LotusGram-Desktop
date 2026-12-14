@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "lotusgram/lotusgram_surface.h"
 #include "media/player/media_player_widget.h"
 #include "lotusgram/lotusgram_music_player_box.h"
 
@@ -467,6 +468,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 		QRect(0, 0, width(), st::mediaPlayerHeight + st::lineWidth));
 	if (!fill.isEmpty()) {
 		p.fillRect(fill, st::mediaPlayerBg);
+		LotusGram::PaintSurface(p, rect(), st::mediaPlayerBg->c, st::windowBgActive->c);
 	}
 	if (_type == AudioMsgId::Type::Song && !_miniCover.isNull()) {
 		PainterHighQualityEnabler hq(p);
@@ -481,20 +483,14 @@ void Widget::paintEvent(QPaintEvent *e) {
 		const auto coverSize = 26;
 		const auto coverTop = (st::mediaPlayerHeight - coverSize) / 2;
 		const QRectF coverRect(coverLeft, coverTop, coverSize, coverSize);
-		const auto ratio = style::DevicePixelRatio();
-		const auto px = int(coverSize * ratio);
-		const auto scaled = _miniCover.scaled(
-			px,
-			px,
-			Qt::KeepAspectRatioByExpanding,
-			Qt::SmoothTransformation);
-		const auto sx = (scaled.width() - px) / 2;
-		const auto sy = (scaled.height() - px) / 2;
+		const auto px = std::min(_miniCover.width(), _miniCover.height());
+		const auto sx = (_miniCover.width() - px) / 2;
+		const auto sy = (_miniCover.height() - px) / 2;
 		p.save();
 		QPainterPath clip;
 		clip.addRoundedRect(coverRect, 7.0, 7.0);
 		p.setClipPath(clip);
-		p.drawImage(coverRect, scaled, QRect(sx, sy, px, px));
+		p.drawImage(coverRect, _miniCover, QRect(sx, sy, px, px));
 		p.restore();
 		p.setPen(QPen(QColor(255, 255, 255, 45), 0.8));
 		p.setBrush(Qt::NoBrush);
@@ -801,6 +797,13 @@ void Widget::updateTimeLabel() {
 	}
 }
 
+static QImage PrepareMiniCover(const QImage &cover) {
+	const auto side = std::min(cover.width(), cover.height());
+	if (side <= 104) return cover;
+	return cover.copy((cover.width()-side)/2, (cover.height()-side)/2, side, side)
+		.scaled(104, 104, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
 void Widget::handleSongChange() {
 	const auto current = instance()->current(_type);
 	const auto document = current.audio();
@@ -844,7 +847,7 @@ void Widget::handleSongChange() {
 			_miniCoverMedia = document->createMediaView();
 			_miniCoverMedia->thumbnailWanted(current.contextId());
 			if (const auto thumb = _miniCoverMedia->thumbnail()) {
-				_miniCover = thumb->original();
+				_miniCover = PrepareMiniCover(thumb->original());
 			}
 		}
 		if (_miniCover.isNull() && !title.isEmpty()
@@ -856,7 +859,7 @@ void Widget::handleSongChange() {
 				title,
 				[guard, expectedKey](QImage img, QString) {
 					if (guard && guard->_miniCoverKey == expectedKey && !img.isNull()) {
-						guard->_miniCover = std::move(img);
+						guard->_miniCover = PrepareMiniCover(img);
 						guard->updateLabelsGeometry();
 						guard->update();
 					}

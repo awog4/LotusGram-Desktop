@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "lotusgram/lotusgram_surface.h"
+#include "window/section_widget.h"
 #include "history/view/history_view_top_bar_widget.h"
 
 #include "api/api_chat_participants.h"
@@ -532,6 +534,12 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	updateConnectingState();
+	const auto glass = LotusGram::Settings::instance().liquidGlassEnabled()
+		&& _activeChat.key && _controller->content();
+	if (glass) {
+		Window::SectionWidget::PaintBackground(
+			_controller, _controller->currentChatTheme(), this, e->rect());
+	}
 	auto p = QPainter(this);
 
 	const auto selectedButtonsTop = countSelectedButtonsTop(
@@ -541,7 +549,9 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		: -st::topBarHeight;
 	const auto slidingTop = std::max(selectedButtonsTop, searchFieldTop);
 
-	p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+	const auto bar = QRect(0, 0, width(), st::topBarHeight);
+	if (!glass) p.fillRect(bar, st::topBarBg);
+	LotusGram::PaintSurface(p, bar, st::topBarBg->c, st::windowBgActive->c, glass);
 	if (slidingTop < 0) {
 		p.translate(0, slidingTop + st::topBarHeight);
 		paintTopBar(p);

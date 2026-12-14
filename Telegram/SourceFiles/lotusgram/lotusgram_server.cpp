@@ -2,6 +2,7 @@
 This file is part of LotusGram Desktop.
 */
 #include "lotusgram/lotusgram_server.h"
+#include <QtGui/QPainter>
 
 #include "core/application.h"
 #include "data/data_document.h"
@@ -27,8 +28,6 @@ This file is part of LotusGram Desktop.
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
-#include <QtGui/QPainter>
-#include <QtGui/QPainterPath>
 
 #include <algorithm>
 #include <cmath>
@@ -392,45 +391,6 @@ void ServerClient::parseBadgesJson(const QByteArray &rawJson) {
 		info.peerId = peerId;
 		info.iconUrl = iconUrl;
 		info.iconName = obj.value(QStringLiteral("icon_name")).toString().trimmed().toLower();
-		const auto dev = info.iconName == u"dev"_q;
-		const auto test = info.iconName == u"test"_q;
-		if (dev || test || info.iconName == u"sup"_q) {
-			info.iconUrl = u"role:"_q + info.iconName;
-			if (!_badgeIcons.contains(info.iconUrl)) {
-				QImage mark(128, 128, QImage::Format_ARGB32_Premultiplied);
-				mark.fill(Qt::transparent);
-				QPainter p(&mark);
-				p.setRenderHint(QPainter::Antialiasing);
-				p.scale(4., 4.);
-				QLinearGradient fill(4, 2, 26, 30);
-				fill.setColorAt(0., QColor(dev ? 0xC68AFF : test ? 0x58EDDC : 0xFF98BB));
-				fill.setColorAt(1., QColor(dev ? 0x8550EA : test ? 0x148AC4 : 0xE44879));
-				p.setPen(Qt::NoPen);
-				p.setBrush(fill);
-				p.drawRoundedRect(QRectF(1, 1, 30, 30), 11, 11);
-				p.setPen(QPen(Qt::white, 2.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-				p.setBrush(Qt::NoBrush);
-				QPainterPath glyph;
-				if (dev) {
-					glyph.moveTo(11, 11); glyph.lineTo(6, 16); glyph.lineTo(11, 21);
-					glyph.moveTo(21, 11); glyph.lineTo(26, 16); glyph.lineTo(21, 21);
-					glyph.moveTo(18, 8); glyph.lineTo(14, 24);
-				} else if (test) {
-					glyph.moveTo(12, 7); glyph.lineTo(20, 7);
-					glyph.moveTo(14, 7); glyph.lineTo(14, 13); glyph.lineTo(8, 23);
-					glyph.lineTo(24, 23); glyph.lineTo(18, 13); glyph.lineTo(18, 7);
-					glyph.moveTo(12, 18); glyph.lineTo(20, 18);
-				} else {
-					glyph.moveTo(16, 24);
-					glyph.cubicTo(0, 13, 11, 4, 16, 12);
-					glyph.cubicTo(21, 4, 32, 13, 16, 24);
-					p.setBrush(Qt::white);
-				}
-				p.drawPath(glyph);
-				p.end();
-				_badgeIcons.insert(info.iconUrl, mark);
-			}
-		}
 		info.title = obj.value(QStringLiteral("title")).toString(
 			QStringLiteral("LotusGram")).trimmed();
 		info.description = obj.value(QStringLiteral("description")).toString().trimmed();
@@ -438,6 +398,23 @@ void ServerClient::parseBadgesJson(const QByteArray &rawJson) {
 		parsed.insert(peerId, std::move(info));
 	}
 	_badges = std::move(parsed);
+}
+
+// Normalize the original role artwork once. Preserve aspect and transparent edges.
+static QImage PrepareRoleIcon(QImage image) {
+	image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+	const auto side = std::max(image.width(), image.height());
+	if (side < 192 || side > 512) {
+		image = image.scaled(192, 192, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+	}
+	if (image.width() == image.height()) return image;
+	QImage square(192, 192, QImage::Format_ARGB32_Premultiplied);
+	square.fill(Qt::transparent);
+	image = image.scaled(192, 192, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+	QPainter painter(&square);
+	painter.drawImage((192 - image.width()) / 2, (192 - image.height()) / 2, image);
+	painter.end();
+	return square;
 }
 
 void ServerClient::prewarmBadgeIcons() {
@@ -453,7 +430,7 @@ void ServerClient::prewarmBadgeIcons() {
 		if (!img.isNull()) {
 			_badgeIcons.insert(
 				info.iconUrl,
-				img.convertToFormat(QImage::Format_ARGB32_Premultiplied));
+				PrepareRoleIcon(img));
 			++loaded;
 		} else {
 			downloadBadgeIcon(info.iconUrl);
@@ -549,7 +526,7 @@ QImage ServerClient::badgeIcon(const QString &iconUrl) {
 	}
 	QImage diskImg(iconFilePath(iconUrl));
 	if (!diskImg.isNull()) {
-		const auto conv = diskImg.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+		const auto conv = PrepareRoleIcon(diskImg);
 		_badgeIcons.insert(iconUrl, conv);
 		return conv;
 	}
@@ -585,7 +562,7 @@ void ServerClient::downloadBadgeIcon(const QString &iconUrl) {
 		}
 		_badgeIcons.insert(
 			iconUrl,
-			img.convertToFormat(QImage::Format_ARGB32_Premultiplied));
+			PrepareRoleIcon(img));
 		_badgesUpdated.fire({});
 	});
 }

@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "lotusgram/lotusgram_surface.h"
 #include "dialogs/ui/dialogs_layout.h"
 
 #include "base/options.h"
@@ -496,7 +497,14 @@ void PaintRow(
 	if (swipeTranslation) {
 		p.translate(swipeMirrored ? swipeTranslation : -swipeTranslation, 0);
 	}
-	p.fillRect(geometry, bg);
+	if ((context.active || context.selected)
+		&& (LotusGram::Settings::instance().materialEnabled()
+			|| LotusGram::Settings::instance().liquidGlassEnabled())) {
+		p.fillRect(geometry, context.currentBg);
+		LotusGram::PaintSurface(p, geometry, bg->color(), st::dialogsNameFg->c);
+	} else {
+		p.fillRect(geometry, bg);
+	}
 	if (!(flags & Flag::TopicJumpRipple)) {
 		auto ripple = context.active
 			? st::dialogsRippleBgActive

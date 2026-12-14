@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "lotusgram/lotusgram_settings.h"
 #include "ui/controls/download_bar.h"
 
 #include "lang/lang_keys.h"
@@ -185,6 +186,21 @@ void DownloadBar::paint(QPainter &p, QRect clip) {
 	const auto &icon = over ? st::downloadArrowOver : st::downloadArrow;
 	p.fillRect(clip, st::windowBg);
 	button->paintRipple(p, 0, 0);
+	if (LotusGram::Settings::instance().materialEnabled()
+		&& _progress.current().total > 0 && !_finished && outerw > 32) {
+		p.save();
+		p.setRenderHint(QPainter::Antialiasing);
+		const auto end = outerw - 10.;
+		const auto x = 10. + (end - 10.) * std::clamp(computeProgress(), 0., 1.);
+		const auto y = button->height() - 3.;
+		auto color = st::windowBgActive->c;
+		p.setPen(QPen(color, 3., Qt::SolidLine, Qt::RoundCap));
+		if (x > 10.) p.drawLine(QPointF(10., y), QPointF(x, y));
+		color.setAlpha(55);
+		p.setPen(QPen(color, 3., Qt::SolidLine, Qt::RoundCap));
+		if (x + 6. < end) p.drawLine(QPointF(x + 6., y), QPointF(end, y));
+		p.restore();
+	}
 
 	const auto finished = _finishedAnimation.value(_finished ? 1. : 0.);
 	const auto size = st::downloadLoadingSize;

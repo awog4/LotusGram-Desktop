@@ -28,10 +28,10 @@ namespace LotusGram {
 
 class ModernPlayerWindow final : public QWidget {
 public:
-	static void Show(Window::SessionController *controller = nullptr);
+	static void Show(Window::SessionController *controller);
 	static void CloseIfOpen();
 
-	explicit ModernPlayerWindow(QWidget *parent = nullptr);
+	explicit ModernPlayerWindow(QWidget *parent);
 	~ModernPlayerWindow() override;
 
 protected:
@@ -51,6 +51,8 @@ private:
 	};
 
 	struct Layout {
+		QRectF back;
+		bool narrow = false;
 		QRectF headerPill;
 		QRectF coverRect;
 		QRectF titleRect;
@@ -115,6 +117,9 @@ private:
 	QImage _backdrop;
 	QImage _previousCover;
 	double _reveal = 1.;
+	bool _panelOpen = false;
+	QImage _scene;
+	int _transition = 0;
 	double _tabPosition = 0.;
 	double _focusLine = -1.;
 	double _hoverPlay = 0.;

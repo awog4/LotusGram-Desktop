@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "lotusgram/lotusgram_settings.h"
 #include "ui/widgets/continuous_sliders.h"
 
 #include "base/platform/base_platform_info.h"
@@ -247,6 +248,15 @@ void FilledSlider::paintEvent(QPaintEvent *e) {
 	const auto from = seekRect.x();
 	const auto mid = int(base::SafeRound(from + value * seekRect.width()));
 	const auto end = from + seekRect.width();
+	if (LotusGram::Settings::instance().materialEnabled() && width() > 24) {
+		const auto h = std::min(double(height()), std::max(3., lineWidth));
+		p.setOpacity(masterOpacity);
+		p.setBrush(disabled ? _st.disabledFg : _st.activeFg);
+		if (mid > from) p.drawRoundedRect(QRectF(from, height()-h, mid-from, h), h/2., h/2.);
+		p.setBrush(_st.inactiveFg);
+		if (mid+4 < end) p.drawRoundedRect(QRectF(mid+4, height()-h, end-mid-4, h), h/2., h/2.);
+		return;
+	}
 	if (mid > from) {
 		p.setOpacity(masterOpacity);
 		p.fillRect(from, height() - lineWidthRounded, (mid - from), lineWidthRounded, disabled ? _st.disabledFg : _st.activeFg);
@@ -406,6 +416,31 @@ void MediaSlider::paintEvent(QPaintEvent *e) {
 			p.setClipRegion(QRegion(rect) - _dividerExclusion);
 		}
 	};
+	if (horizontal && LotusGram::Settings::instance().materialEnabled()
+		&& !borderWidth && (gapStyle || _dividers.empty())
+		&& width() >= 28 && height() >= 5) {
+		clip(rect());
+		const auto h = std::min(double(height()), std::clamp(_st.width + 2. * over, 3., 7.));
+		const auto y = (height() - h) / 2.;
+		const auto thumb = std::clamp(markerFrom + value * markerLength, 2., width() - 2.);
+		const auto gap = disabled ? 0. : 5.;
+		const auto segment = [&](double a, double b, QBrush brush) {
+			if (b <= a) return;
+			p.setBrush(brush);
+			p.drawRoundedRect(QRectF(a, y, b-a, h), h/2., h/2.);
+		};
+		segment(0., thumb-gap, activeFg);
+		const auto loaded = std::max(thumb+gap, std::min(double(till), double(width())));
+		segment(thumb+gap, loaded, receivedTillFg);
+		segment(loaded, width(), inactiveFg);
+		if (!disabled) {
+			p.setClipRect(rect());
+			p.setBrush(_overrides.seekFg ? QBrush(*_overrides.seekFg) : activeFg);
+			const auto size = std::min(double(height()), h + 6. + over*5.);
+			p.drawRoundedRect(QRectF(thumb-2., (height()-size)/2., 4., size), 2., 2.);
+		}
+		return;
+	}
 	if (mid > from) {
 		const auto fromClipRect = horizontal
 			? QRect(0, 0, mid, height())

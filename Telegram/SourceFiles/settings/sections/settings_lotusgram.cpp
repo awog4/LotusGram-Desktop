@@ -17,7 +17,12 @@ This file is part of LotusGram Desktop.
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 #include "window/themes/window_theme_preview.h"
-#include <QtCore/QRegularExpression>
+#include "window/themes/window_theme_editor_box.h"
+#include "window/window_controller.h"
+#include "window/main_window.h"
+#include "lotusgram/lotusgram_surface.h"
+#include "ui/wrap/padding_wrap.h"
+#include "ui/painter.h"
 
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
@@ -26,26 +31,9 @@ This file is part of LotusGram Desktop.
 namespace Settings {
 namespace {
 
-void PreviewLotusTheme(bool glass) {
-	const auto base = Window::Theme::ReadPaletteContent(u":/gui/night.tdesktop-theme"_q);
-	if (!base) return;
-	// Remap the blue family of Night, preserving alpha, aliases and semantic colors.
-	auto palette = QString::fromUtf8(*base);
-	const auto hex = QRegularExpression(u":\\s*#([0-9a-fA-F]{6})"_q);
-	auto matches = hex.globalMatch(palette);
-	auto output = palette;
-	while (matches.hasNext()) {
-		const auto m = matches.next();
-		auto c = QColor::fromRgb(m.captured(1).toUInt(nullptr, 16));
-		if (c.hslHue() < 188 || c.hslHue() > 235) continue;
-		const auto tone = c.lightness();
-		const auto dark = tone < 90;
-		c.setHsl(glass ? (dark ? 218 : 176) : (dark ? 270 : 322),
-			dark ? (glass ? 84 : 48) : (glass ? 126 : 138),
-			std::clamp(tone + (dark ? -4 : 9), 0, 255));
-		output.replace(m.capturedStart(1), 6, c.name().mid(1));
-	}
-	if (auto preview = Window::Theme::PreviewFromFile(output.toUtf8(), QString(), {})) {
+void PreviewLotusTheme(const QString &name) {
+	const auto path = u":/gui/lotus/"_q + name + u".tdesktop-theme"_q;
+	if (auto preview = Window::Theme::PreviewFromFile(QByteArray(), path, {})) {
 		Window::Theme::Apply(std::move(preview));
 	}
 }
@@ -92,21 +80,55 @@ rpl::producer<QString> LotusGramSection::title() {
 }
 
 void LotusGramSection::setupContent() {
-	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
+	const auto root = Ui::CreateChild<Ui::VerticalLayout>(this);
+	auto content = root;
+	auto rows = root;
+	const auto header = root->add(object_ptr<Ui::FixedHeightWidget>(
+		root, style::ConvertScale(144)));
+	header->paintRequest() | rpl::on_next([=] {
+		QPainter p(header);
+		PainterHighQualityEnabler hq(p);
+		const auto w = header->width();
+		const auto unit = header->height() / 144.;
+		const auto surface = header->rect().adjusted(10, 6, -10, -6);
+		LotusGram::PaintSurface(p, surface, st::windowBg->c, st::windowBgActive->c);
+		const auto side = 60. * unit;
+		p.drawImage(QRectF((w-side)/2., 17.*unit, side, side), Window::LogoNoMargin());
+		auto font = header->font();
+		font.setPixelSize(int(18*unit));
+		font.setBold(true);
+		p.setFont(font);
+		p.setPen(st::windowBoldFg);
+		p.drawText(QRectF(0, 78*unit, w, 26*unit), Qt::AlignCenter, u"LotusGram Desktop"_q);
+		font.setBold(false);
+		font.setPixelSize(int(12*unit));
+		p.setFont(font);
+		p.setPen(st::windowSubTextFg);
+		p.drawText(QRectF(0, 104*unit, w, 22*unit), Qt::AlignCenter, u"Оформление, музыка и приватность"_q);
+	}, header->lifetime());
+	Ui::AddSkip(root);
+	Ui::AddSubsectionTitle(root, rpl::single(u"Категории"_q));
 	using Config = LotusGram::Settings;
 	const auto id = controller()->session().userId().bare;
 	const auto ghost = [=]() -> Config & { return Config::instance().ghost(id); };
-	const auto section = [&](QString title) {
+	const auto section = [&](QString title, const style::icon &icon) {
+		auto wrap = object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			root, object_ptr<Ui::VerticalLayout>(root));
+		const auto panel = wrap.data();
+		panel->hide(anim::type::instant);
+		const auto button = AddButtonWithLabel(root, rpl::single(std::move(title)),
+			panel->toggledValue() | rpl::map([](bool open) {
+				return open ? u"Свернуть"_q : u"›"_q;
+			}), st::settingsButton, { &icon });
+		button->addClickHandler([=] { panel->toggle(!panel->toggled(), anim::type::normal); });
+		root->add(std::move(wrap));
+		rows = content = panel->entity();
 		Ui::AddSkip(content);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, rpl::single(std::move(title)));
 	};
 	const auto value = [](auto getter) {
 		return rpl::single(rpl::empty) | rpl::then(Config::instance().changes())
 			| rpl::map(getter);
 	};
-	auto rows = content;
 	const auto toggle = [&](QString label, auto get, auto set) {
 		const auto button = rows->add(object_ptr<Ui::SettingsButton>(
 			rows, rpl::single(std::move(label)), st::settingsButtonNoIcon));
@@ -126,20 +148,35 @@ void LotusGramSection::setupContent() {
 			[=](bool on) { (Config::instance().*set)(on); });
 	};
 
-	Ui::AddSkip(content);
-	Ui::AddSubsectionTitle(content, rpl::single(u"Оформление"_q));
-	for (const auto glass : { true, false }) {
-		AddButtonWithLabel(content,
-			rpl::single(glass ? u"Стекло · Мята"_q : u"Material 3 · Лотос"_q),
-			rpl::single(u"Примерить"_q), st::settingsButtonNoIcon
-		)->addClickHandler([=] { PreviewLotusTheme(glass); });
-	}
+	section(u"Оформление"_q, st::menuIconChangeColors);
 	option(u"Liquid Glass"_q, &Config::liquidGlassEnabled, &Config::setLiquidGlassEnabled);
 	option(u"Material 3"_q, &Config::materialEnabled, &Config::setMaterialEnabled);
+	Ui::AddDividerText(content, rpl::single(
+		u"Сочетайте стекло и скругления или отключите оба эффекта для классического вида."_q));
+	Ui::AddSubsectionTitle(content, rpl::single(u"Темы и обои"_q));
+	const auto palette = [&](QString title, QString name, int accent, int saturation) {
+		AddButtonWithLabel(content, rpl::single(std::move(title)),
+			rpl::single(u"Примерить"_q), st::settingsButton,
+			{ .icon = &st::menuIconPalette,
+				.backgroundBrush = QBrush(QColor::fromHsl(accent, saturation, 119)) }
+		)->addClickHandler([=] { PreviewLotusTheme(name); });
+	};
+	palette(u"Стекло · Мята"_q, u"Mint"_q, 176, 126);
+	palette(u"Material 3 · Лотос"_q, u"Lotus"_q, 322, 138);
+	palette(u"Дождь · Индиго"_q, u"Indigo"_q, 245, 152);
+	palette(u"Закат · Персик"_q, u"Peach"_q, 24, 152);
+	palette(u"Графит · Лёд"_q, u"Graphite"_q, 202, 44);
+	AddButtonWithIcon(content, rpl::single(u"Создать свою тему"_q),
+		st::settingsButton, { &st::menuIconDraw }
+	)->addClickHandler([=] {
+		const auto window = &controller()->window();
+		window->show(Box(Window::Theme::CreateBox, window));
+	});
+	Ui::AddSkip(content);
 	option(u"Числа без округления"_q, &Config::showExactNumbers, &Config::setShowExactNumbers);
 	option(u"Секунды в сообщениях"_q, &Config::showSecondsInTime, &Config::setShowSecondsInTime);
 
-	section(u"Музыка"_q);
+	section(u"Музыка"_q, st::menuIconSoundOn);
 	toggle(u"Плеер LotusGram"_q, [] { return Config::instance().playerEnabled(); },
 		[](bool on) {
 			Config::instance().setPlayerEnabled(on);
@@ -154,13 +191,13 @@ void LotusGramSection::setupContent() {
 	)->addClickHandler([=] { LotusGram::ShowMusicPlayerBox(controller()); });
 	rows = content;
 
-	section(u"Профиль"_q);
+	section(u"Профиль"_q, st::menuIconProfile);
 	option(u"Значки команды"_q, &Config::showServerBadges, &Config::setShowServerBadges);
 	option(u"Видеть треки в профилях"_q, &Config::showListeningInProfile, &Config::setShowListeningInProfile);
 	option(u"Делиться своим треком"_q, &Config::shareListeningStatus, &Config::setShareListeningStatus);
 	Ui::AddDividerText(content, rpl::single(u"Если делиться треком, сервер LotusGram получит ваш ID, исполнителя, название и позицию воспроизведения."_q));
 
-	section(u"Discord"_q);
+	section(u"Discord"_q, st::menuIconChatBubble);
 	option(u"Discord Rich Presence"_q, &Config::discordRpcEnabled, &Config::setDiscordRpcEnabled);
 	rows = group([] { return Config::instance().discordRpcEnabled(); });
 	option(u"Показывать музыку"_q, &Config::discordRpcShowMusic, &Config::setDiscordRpcShowMusic);
@@ -170,7 +207,7 @@ void LotusGramSection::setupContent() {
 	)->addClickHandler([=] { controller()->show(Box(ShowDiscordClientIdBox)); });
 	rows = content;
 
-	section(u"Режим призрака"_q);
+	section(u"Режим призрака"_q, st::menuIconStealth);
 	toggle(u"Отдельно для этого аккаунта"_q, [=] { return Config::instance().customGhost(id); },
 		[=](bool on) { Config::instance().setCustomGhost(id, on); });
 	toggle(u"Режим призрака"_q, [=] { return ghost().isGhostModeActive(); },
@@ -206,7 +243,7 @@ void LotusGramSection::setupContent() {
 		}));
 	});
 
-	section(u"При отправке"_q);
+	section(u"При отправке"_q, st::menuIconSend);
 	toggle(u"Читать после действия"_q, [=] { return ghost().markReadAfterSend(); },
 		[=](bool on) { ghost().setMarkReadAfterSend(on); });
 	toggle(u"Отправлять с задержкой"_q, [=] { return ghost().useScheduledMessages(); },
@@ -220,7 +257,8 @@ void LotusGramSection::setupContent() {
 	)->addClickHandler([=] { ghost().setSilentMode((ghost().silentMode() + 1) % 3); });
 	option(u"Скрывать RPC в режиме призрака"_q, &Config::hideListeningInGhost, &Config::setHideListeningInGhost);
 	Ui::AddSkip(content);
-	Ui::ResizeFitChild(this, content);
+	Ui::AddSkip(root);
+	Ui::ResizeFitChild(this, root);
 }
 
 Type LotusGramId() {

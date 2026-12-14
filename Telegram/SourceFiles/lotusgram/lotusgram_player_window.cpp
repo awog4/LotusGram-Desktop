@@ -16,8 +16,11 @@ This file is part of LotusGram Desktop.
 #include "media/media_common.h"
 #include "ui/image/image.h"
 #include "ui/painter.h"
+#include "ui/rp_widget.h"
+#include "ui/effects/animation_value.h"
+#include <QtGui/QPaintEvent>
 #include "ui/text/format_song_document_name.h"
-#include "window/main_window.h"
+#include "mainwindow.h"
 #include "window/window_session_controller.h"
 
 #include <QtCore/QPointer>
@@ -205,30 +208,41 @@ void DrawVolumeIcon(QPainter &p, const QRectF &rect, double vol, const QColor &c
 } // namespace
 
 void ModernPlayerWindow::Show(Window::SessionController *controller) {
-	if (!Settings::instance().playerEnabled()) return;
+	if (!controller || !Settings::instance().playerEnabled()) return;
+	const auto host = controller->widget()->bodyWidget();
+	if (!host) return;
+	if (GlobalPlayerWindow && GlobalPlayerWindow->parentWidget() != host) CloseIfOpen();
 	if (!GlobalPlayerWindow) {
-		GlobalPlayerWindow = new ModernPlayerWindow(nullptr);
-		GlobalPlayerWindow->setAttribute(Qt::WA_DeleteOnClose, true);
+		const auto view = new ModernPlayerWindow(host);
+		GlobalPlayerWindow = view;
+		view->setAttribute(Qt::WA_DeleteOnClose);
+		host->sizeValue() | rpl::on_next([=](QSize size) {
+			view->resize(size);
+		}, view->_lifetime);
+		controller->lifetime().add([weak = QPointer<ModernPlayerWindow>(view)] {
+			if (weak) weak->close();
+		});
 	}
-	GlobalPlayerWindow->syncFromPlayer(true);
-	GlobalPlayerWindow->show();
-	GlobalPlayerWindow->raise();
-	GlobalPlayerWindow->activateWindow();
+	controller->hideLayer(anim::type::instant);
+	if (const auto view = GlobalPlayerWindow.data()) {
+		view->show();
+		view->raise();
+		view->setFocus();
+	}
 }
 
 void ModernPlayerWindow::CloseIfOpen() {
-	if (GlobalPlayerWindow) {
-		GlobalPlayerWindow->close();
+	if (auto view = GlobalPlayerWindow.data()) {
+		GlobalPlayerWindow.clear();
+		view->close();
 	}
 }
 
 ModernPlayerWindow::ModernPlayerWindow(QWidget *parent)
-: QWidget(parent, Qt::Window)
+: QWidget(parent)
 , _animTimer([=] { tickAnimation(); }) {
 	setWindowTitle(QStringLiteral("LotusGram Player"));
-	setWindowIcon(Window::CreateIcon(nullptr));
-	setMinimumSize(720, 510);
-	resize(1080, 716);
+	setAttribute(Qt::WA_NoMousePropagation);
 	setMouseTracking(true);
 	setFocusPolicy(Qt::StrongFocus);
 	setAttribute(Qt::WA_OpaquePaintEvent, true);
@@ -299,19 +313,21 @@ ModernPlayerWindow::Layout ModernPlayerWindow::computeLayout() const {
 	Layout l;
 	const auto w = double(width());
 	const auto h = double(height());
-	const auto pad = 28.0;
-	const auto leftW = std::clamp(w * 0.42, 360.0, 660.0);
+	l.narrow = w < 748.;
+	const auto pad = l.narrow ? 12. : 28.;
+	const auto leftW = l.narrow ? w - pad : std::clamp(w * .42, 360., 660.);
 	const auto leftX = pad;
 	const auto contentW = leftW - pad;
 
 	// Header pill
-	l.headerPill = QRectF(leftX, 22.0, contentW, 30.0);
+	l.back = QRectF(leftX, 12., 36., 36.);
+	l.headerPill = QRectF(leftX + 42., 16., contentW - 84., 30.);
 
 	// Hero Cover (centered in left column)
-	const auto availCoverH = std::max(168.0, h - 325.0);
-	const auto coverSz = std::clamp(std::min(contentW - 44.0, availCoverH), 168.0, 452.0);
+	const auto availCoverH = std::max(0., h - 357.);
+	const auto coverSz = std::min({ contentW - 44., availCoverH, 452. });
 	const auto coverX = leftX + (contentW - coverSz) / 2.0;
-	const auto coverY = 64.0 + std::max(0.0, (availCoverH - coverSz) / 2.0);
+	const auto coverY = 54.0 + std::max(0.0, (availCoverH - coverSz) / 2.0);
 	l.coverRect = QRectF(coverX, coverY, coverSz, coverSz);
 
 	// Metadata row
@@ -338,26 +354,21 @@ ModernPlayerWindow::Layout ModernPlayerWindow::computeLayout() const {
 	y += 76.0;
 
 	// Bottom Utility Bar (Speed Pill + MD3 Volume Slider)
-	const auto utilY = std::min(y, h - 54.0);
+	const auto utilY = y;
 	l.speedRect = QRectF(leftX, utilY, 58.0, 34.0);
 	l.muteRect = QRectF(leftX + 76.0, utilY + 2.0, 30.0, 30.0);
 	l.volumeBarRect = QRectF(leftX + 112.0, utilY + 4.0, std::max(90.0, contentW - 116.0), 26.0);
 
 	// Right Stage Glass Card
-	const auto rightX = leftX + contentW + 28.0;
-	const auto rightW = std::max(240.0, w - rightX - pad);
-	l.rightCardRect = QRectF(rightX, 22.0, rightW, h - 44.0);
-
-	// Segmented Pill Switcher inside Right Card
-	const auto segPad = 14.0;
-	const auto segW = (rightW - segPad * 2.0 - 6.0) / 2.0;
-	l.tabLyricsRect = QRectF(rightX + segPad, 36.0, segW, 36.0);
-	l.tabQueueRect = QRectF(l.tabLyricsRect.right() + 6.0, 36.0, segW, 36.0);
-	l.rightContentRect = QRectF(
-		rightX + 12.0,
-		84.0,
-		rightW - 24.0,
-		l.rightCardRect.bottom() - 96.0);
+	const auto rightX = l.narrow ? pad : leftX + contentW + 24.;
+	const auto rightW = w - rightX - pad;
+	const auto top = l.narrow ? 54. : 16.;
+	const auto segW = std::min(134., (contentW - 10.) / 2.);
+	const auto segY = l.narrow && _panelOpen ? h - 52. : utilY + 48.;
+	l.tabLyricsRect = QRectF(cx - segW - 3., segY, segW, 36.);
+	l.tabQueueRect = QRectF(cx + 3., segY, segW, 36.);
+	l.rightCardRect = QRectF(rightX, top, rightW, (l.narrow ? h - 64. : h - 16.) - top);
+	l.rightContentRect = l.rightCardRect.adjusted(10., 12., -10., -12.);
 
 	return l;
 }
@@ -386,6 +397,7 @@ void ModernPlayerWindow::handleTrackState(const Media::Player::TrackState &state
 	const auto playing = (state.state == Media::Player::State::Playing
 		|| state.state == Media::Player::State::Starting
 		|| state.state == Media::Player::State::Resuming);
+	if (_playing != playing) _transition = 32;
 	_playing = playing;
 
 	const auto freq = (state.frequency > 0) ? state.frequency : 48000;
@@ -447,8 +459,13 @@ void ModernPlayerWindow::handleTrackState(const Media::Player::TrackState &state
 		loadCoverForCurrentTrack();
 		loadLyricsForCurrentTrack();
 		refreshQueue();
+		_scene = {};
+		_transition = 32;
+		update();
+	} else {
+		const auto l = computeLayout();
+		if (!l.narrow || !_panelOpen) update(l.seekBarRect.united(l.timeLeftRect).toAlignedRect());
 	}
-	update();
 }
 
 void ModernPlayerWindow::refreshQueue() {
@@ -500,6 +517,8 @@ void ModernPlayerWindow::loadCoverForCurrentTrack() {
 }
 
 void ModernPlayerWindow::applyCover(const QImage &img) {
+	_scene = {};
+	_transition = 32;
 	if (img.isNull()) {
 		return;
 	}
@@ -539,7 +558,15 @@ void ModernPlayerWindow::loadLyricsForCurrentTrack() {
 }
 
 void ModernPlayerWindow::tickAnimation() {
-	_phase += 0.033;
+	if (window()->isMinimized()) return;
+	const auto layout = computeLayout();
+	const auto motion = !anim::Disabled();
+	const auto oldScroll = _lyricsScrollY;
+	const auto oldFocus = _focusLine;
+	const auto oldTab = _tabPosition;
+	const auto oldHover = _hoverPlay;
+	const auto copied = _copiedFlash;
+	if (_playing && motion) _phase += 0.033;
 	_reveal = std::min(1., _reveal + 0.085);
 	if (_reveal == 1.) _previousCover = QImage();
 	_tabPosition += ((_rightTab == RightTab::Queue ? 1. : 0.) - _tabPosition) * .28;
@@ -578,29 +605,85 @@ void ModernPlayerWindow::tickAnimation() {
 					break;
 				}
 			}
-			_focusLine += (activeIdx - _focusLine) * .24;
-			const auto l = computeLayout();
+			_focusLine = motion ? _focusLine + (activeIdx - _focusLine) * .24 : activeIdx;
 			const auto lineH = 54.0;
 			_lyricsTargetScrollY = std::max(
 				0.0,
-				activeIdx * lineH - l.rightContentRect.height() * 0.44);
+				activeIdx * lineH - layout.rightContentRect.height() * 0.44);
 		}
 		_lyricsScrollY += (_lyricsTargetScrollY - _lyricsScrollY) * 0.14;
 	}
 
-	update();
+	if (!motion) {
+		_reveal = 1.;
+		_previousCover = {};
+		_playMorph = targetMorph;
+		_waveAmp = targetWave;
+		_coverScale = targetScale;
+		_tabPosition = (_rightTab == RightTab::Queue) ? 1. : 0.;
+		_lyricsScrollY = _lyricsTargetScrollY;
+	}
+	if (_transition > 0) {
+		_transition = motion ? _transition - 1 : 0;
+		update();
+		return;
+	}
+	if (!layout.narrow || !_panelOpen) {
+		if ((_playing && motion) || _draggingSeek) update(layout.seekBarRect.toAlignedRect());
+		if (std::abs(oldHover - _hoverPlay) > .001) update(layout.playPauseRect.adjusted(-8,-8,8,8).toAlignedRect());
+		if (copied != _copiedFlash) update(layout.copyBtnRect.toAlignedRect());
+	}
+	if (std::abs(oldTab - _tabPosition) > .0001) {
+		update(layout.tabLyricsRect.united(layout.tabQueueRect).toAlignedRect());
+	}
+	if (layout.narrow && !_panelOpen) return;
+	if (_rightTab == RightTab::Queue) {
+		if (_playing && motion) {
+			for (const auto &[row, index] : _queueHitRects) {
+				if (index >= 0 && index < int(_queue.size()) && _queue[index].isCurrent) {
+					update(QRectF(row.left(), row.top(), 40., row.height()).toAlignedRect());
+					break;
+				}
+			}
+		}
+	} else if (std::abs(oldScroll - _lyricsScrollY) > .02 || std::abs(oldFocus - _focusLine) > .0001) {
+		update(layout.rightCardRect.toAlignedRect());
+	} else if (_playing && motion && _lyrics.hasSynced()) {
+		const auto y = layout.rightContentRect.top() + 18. + std::round(_focusLine) * 54. - _lyricsScrollY;
+		update(QRectF(layout.rightContentRect.left(), y, layout.rightContentRect.width(), 54.).toAlignedRect());
+	}
 }
 
 void ModernPlayerWindow::paintEvent(QPaintEvent *e) {
 	QPainter p(this);
 	PainterHighQualityEnabler hq(p);
-
 	const auto l = computeLayout();
-	paintBackground(p);
-	p.save();
-	paintLeftStage(p, l);
-	p.restore();
-	paintRightStage(p, l);
+	// Freeze the expensive atmospheric layers until the artwork or size changes.
+	const auto pixels = size() * devicePixelRatioF();
+	if (_scene.size() != pixels) {
+		_scene = QImage(pixels, QImage::Format_RGB32);
+		_scene.setDevicePixelRatio(devicePixelRatioF());
+		QPainter cache(&_scene);
+		paintBackground(cache);
+	}
+	p.drawImage(QPoint(), _scene);
+	p.setClipRegion(e->region());
+	if ((!l.narrow || !_panelOpen) && (l.narrow || e->rect().left() < l.rightCardRect.left())) {
+		p.save();
+		paintLeftStage(p, l);
+		p.restore();
+	}
+	p.setPen(Qt::NoPen);
+	p.setBrush(QColor(255,255,255, l.back.contains(_hoverPos) ? 58 : 26));
+	p.drawEllipse(l.back);
+	const auto c = l.back.center();
+	p.setPen(QPen(Qt::white, 2., Qt::SolidLine, Qt::RoundCap));
+	p.drawLine(c + QPointF(-6,-3), c + QPointF(0,3));
+	p.drawLine(c + QPointF(0,3), c + QPointF(6,-3));
+	if (e->rect().intersects(l.rightCardRect.toAlignedRect())
+		|| e->rect().intersects(l.tabLyricsRect.united(l.tabQueueRect).toAlignedRect())) {
+		paintRightStage(p, l);
+	}
 }
 
 void ModernPlayerWindow::paintBackground(QPainter &p) const {
@@ -610,7 +693,7 @@ void ModernPlayerWindow::paintBackground(QPainter &p) const {
 
 	// Base vertical gradient
 	QLinearGradient baseGrad(0, 0, 0, h);
-	baseGrad.setColorAt(0.0, LerpColor(QColor(0x0C, 0x0D, 0x10), _ambientPrimary, 0.72));
+	baseGrad.setColorAt(0.0, LerpColor(QColor(0x0C, 0x0D, 0x10), _targetPrimary, 0.72));
 	baseGrad.setColorAt(1.0, QColor(0x0A, 0x0B, 0x0F));
 	p.fillRect(full, baseGrad);
 
@@ -623,30 +706,30 @@ void ModernPlayerWindow::paintBackground(QPainter &p) const {
 		p.fillRect(full, QColor(7, 9, 18, 88));
 	}
 
-	// Orbiting Top Ambient Glow
+	// Top Ambient Glow
 	{
-		const auto gx = w * (0.26 + 0.09 * std::cos(_phase * 0.42));
-		const auto gy = h * (0.28 + 0.07 * std::sin(_phase * 0.35));
+		const auto gx = w * 0.26;
+		const auto gy = h * 0.28;
 		const auto r = std::max(w, h) * 0.56;
 		QRadialGradient g(gx, gy, r);
-		auto c1 = _ambientPrimary.lighter(135);
+		auto c1 = _targetPrimary.lighter(135);
 		c1.setAlpha(125);
-		auto c2 = _ambientPrimary;
+		auto c2 = _targetPrimary;
 		c2.setAlpha(0);
 		g.setColorAt(0.0, c1);
 		g.setColorAt(1.0, c2);
 		p.fillRect(full, g);
 	}
 
-	// Orbiting Bottom-Right Ambient Glow
+	// Bottom-Right Ambient Glow
 	{
-		const auto gx = w * (0.74 + 0.08 * std::sin(_phase * 0.38));
-		const auto gy = h * (0.76 + 0.06 * std::cos(_phase * 0.45));
+		const auto gx = w * 0.74;
+		const auto gy = h * 0.76;
 		const auto r = std::max(w, h) * 0.52;
 		QRadialGradient g(gx, gy, r);
-		auto c1 = _ambientSecondary.lighter(130);
+		auto c1 = _targetSecondary.lighter(130);
 		c1.setAlpha(115);
-		auto c2 = _ambientSecondary;
+		auto c2 = _targetSecondary;
 		c2.setAlpha(0);
 		g.setColorAt(0.0, c1);
 		g.setColorAt(1.0, c2);
@@ -655,122 +738,124 @@ void ModernPlayerWindow::paintBackground(QPainter &p) const {
 }
 
 void ModernPlayerWindow::paintLeftStage(QPainter &p, const Layout &l) const {
-	// 1. Header Pill
-	{
-		auto hf = font();
-		hf.setPixelSize(12);
-		hf.setBold(true);
-		p.setFont(hf);
-		const auto fm = QFontMetricsF(hf);
-		const auto text = _playlistTitle
-			+ (_queue.size() > 1
-				? QStringLiteral("  ·  %1").arg(_queue.size())
-				: QString());
-		const auto pillW = std::min(l.headerPill.width(), fm.horizontalAdvance(text) + 32.0);
-		const QRectF pill(
-			l.headerPill.center().x() - pillW / 2.0,
-			l.headerPill.top(),
-			pillW,
-			28.0);
-		p.setBrush(QColor(255, 255, 255, 22));
-		p.setPen(QPen(QColor(255, 255, 255, 36), 1.0));
-		p.drawRoundedRect(pill, 14.0, 14.0);
-		p.setPen(QColor(255, 255, 255, 215));
-		p.drawText(
-			pill.adjusted(14, 0, -14, 0),
-			Qt::AlignCenter,
-			fm.elidedText(text, Qt::ElideRight, pill.width() - 28.0));
-	}
-
-	// 2. Hero Album Cover with Ambient Shadow & Play Scale
-	{
-		const auto center = l.coverRect.center();
-		const auto ease = 1. - std::pow(1. - _reveal, 3.);
-		const auto sz = l.coverRect.width() * _coverScale * (.955 + .045 * ease);
-		const QRectF cr(center.x() - sz / 2.0, center.y() - sz / 2.0, sz, sz);
-
-		// Soft accent halo behind cover
-		QRadialGradient halo(center, sz * 0.72);
-		auto hc = _accent;
-		hc.setAlpha(_playing ? 78 : 36);
-		halo.setColorAt(0.45, hc);
-		halo.setColorAt(1.0, QColor(0, 0, 0, 0));
-		p.setPen(Qt::NoPen);
-		p.setBrush(halo);
-		p.drawEllipse(center, sz * 0.72, sz * 0.72);
-
-		// Rounded Squircle Cover
-		p.save();
-		QPainterPath clip;
-		clip.addRoundedRect(cr, 24.0, 24.0);
-		p.setClipPath(clip);
-		if (!_cover.isNull()) {
-			p.setRenderHint(QPainter::SmoothPixmapTransform);
-			const auto draw = [&](const QImage &img) {
-				const auto side = std::min(img.width(), img.height());
-				p.drawImage(cr, img, QRect((img.width()-side)/2, (img.height()-side)/2, side, side));
-			};
-			if (!_previousCover.isNull()) draw(_previousCover);
-			p.setOpacity(ease);
-			draw(_cover);
-		} else {
-			QLinearGradient ph(cr.topLeft(), cr.bottomRight());
-			ph.setColorAt(0.0, QColor(0x28, 0x2B, 0x38));
-			ph.setColorAt(1.0, QColor(0x14, 0x15, 0x1B));
-			p.fillRect(cr, ph);
-			auto nf = font();
-			nf.setPixelSize(68);
-			p.setFont(nf);
-			p.setPen(QColor(255, 255, 255, 72));
-			p.drawText(cr, Qt::AlignCenter, QStringLiteral("♫"));
+	if (p.clipRegion().intersects(QRect(0, 0, width(), int(l.seekBarRect.top())))) {
+		// 1. Header Pill
+		{
+			auto hf = font();
+			hf.setPixelSize(12);
+			hf.setBold(true);
+			p.setFont(hf);
+			const auto fm = QFontMetricsF(hf);
+			const auto text = _playlistTitle
+				+ (_queue.size() > 1
+					? QStringLiteral("  ·  %1").arg(_queue.size())
+					: QString());
+			const auto pillW = std::min(l.headerPill.width(), fm.horizontalAdvance(text) + 32.0);
+			const QRectF pill(
+				l.headerPill.center().x() - pillW / 2.0,
+				l.headerPill.top(),
+				pillW,
+				28.0);
+			p.setBrush(QColor(255, 255, 255, 22));
+			p.setPen(QPen(QColor(255, 255, 255, 36), 1.0));
+			p.drawRoundedRect(pill, 14.0, 14.0);
+			p.setPen(QColor(255, 255, 255, 215));
+			p.drawText(
+				pill.adjusted(14, 0, -14, 0),
+				Qt::AlignCenter,
+				fm.elidedText(text, Qt::ElideRight, pill.width() - 28.0));
 		}
-		p.restore();
 
-		p.setPen(QPen(QColor(255, 255, 255, 48), 1.2));
-		p.setBrush(Qt::NoBrush);
-		p.drawRoundedRect(cr, 24.0, 24.0);
+		// 2. Hero Album Cover with Ambient Shadow & Play Scale
+		{
+			const auto center = l.coverRect.center();
+			const auto ease = 1. - std::pow(1. - _reveal, 3.);
+			const auto sz = l.coverRect.width() * _coverScale * (.955 + .045 * ease);
+			const QRectF cr(center.x() - sz / 2.0, center.y() - sz / 2.0, sz, sz);
+
+			// Soft accent halo behind cover
+			QRadialGradient halo(center, sz * 0.72);
+			auto hc = _accent;
+			hc.setAlpha(_playing ? 78 : 36);
+			halo.setColorAt(0.45, hc);
+			halo.setColorAt(1.0, QColor(0, 0, 0, 0));
+			p.setPen(Qt::NoPen);
+			p.setBrush(halo);
+			p.drawEllipse(center, sz * 0.72, sz * 0.72);
+
+			// Rounded Squircle Cover
+			p.save();
+			QPainterPath clip;
+			clip.addRoundedRect(cr, 24.0, 24.0);
+			p.setClipPath(clip);
+			if (!_cover.isNull()) {
+				p.setRenderHint(QPainter::SmoothPixmapTransform);
+				const auto draw = [&](const QImage &img) {
+					const auto side = std::min(img.width(), img.height());
+					p.drawImage(cr, img, QRect((img.width()-side)/2, (img.height()-side)/2, side, side));
+				};
+				if (!_previousCover.isNull()) draw(_previousCover);
+				p.setOpacity(ease);
+				draw(_cover);
+			} else {
+				QLinearGradient ph(cr.topLeft(), cr.bottomRight());
+				ph.setColorAt(0.0, QColor(0x28, 0x2B, 0x38));
+				ph.setColorAt(1.0, QColor(0x14, 0x15, 0x1B));
+				p.fillRect(cr, ph);
+				auto nf = font();
+				nf.setPixelSize(68);
+				p.setFont(nf);
+				p.setPen(QColor(255, 255, 255, 72));
+				p.drawText(cr, Qt::AlignCenter, QStringLiteral("♫"));
+			}
+			p.restore();
+
+			p.setPen(QPen(QColor(255, 255, 255, 48), 1.2));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(cr, 24.0, 24.0);
+		}
+
+		// 3. Title, Artist & Copy Track Pill Button
+		{
+			auto tf = font();
+			tf.setPixelSize(21);
+			tf.setBold(true);
+			p.setFont(tf);
+			p.setPen(Qt::white);
+			p.drawText(
+				l.titleRect,
+				Qt::AlignLeft | Qt::AlignVCenter,
+				QFontMetricsF(tf).elidedText(
+					_title.isEmpty() ? QStringLiteral("Нет активного трека") : _title,
+					Qt::ElideRight,
+					l.titleRect.width()));
+
+			auto af = font();
+			af.setPixelSize(14);
+			p.setFont(af);
+			p.setPen(QColor(255, 255, 255, 178));
+			p.drawText(
+				l.artistRect,
+				Qt::AlignLeft | Qt::AlignVCenter,
+				QFontMetricsF(af).elidedText(
+					_artist.isEmpty() ? QStringLiteral("LotusGram Audio") : _artist,
+					Qt::ElideRight,
+					l.artistRect.width()));
+
+			// Copy button
+			const auto overCopy = l.copyBtnRect.contains(_hoverPos);
+			p.setBrush(QColor(255, 255, 255, overCopy ? 46 : 24));
+			p.setPen(QPen(QColor(255, 255, 255, 38), 1.0));
+			p.drawRoundedRect(l.copyBtnRect, 12.0, 12.0);
+			auto cf = font();
+			cf.setPixelSize(13);
+			cf.setBold(true);
+			p.setFont(cf);
+			p.setPen(_copiedFlash ? _accent.lighter(130) : Qt::white);
+			p.drawText(l.copyBtnRect, Qt::AlignCenter, _copiedFlash ? QStringLiteral("✓") : QStringLiteral("⧉"));
+		}
+
 	}
-
-	// 3. Title, Artist & Copy Track Pill Button
-	{
-		auto tf = font();
-		tf.setPixelSize(21);
-		tf.setBold(true);
-		p.setFont(tf);
-		p.setPen(Qt::white);
-		p.drawText(
-			l.titleRect,
-			Qt::AlignLeft | Qt::AlignVCenter,
-			QFontMetricsF(tf).elidedText(
-				_title.isEmpty() ? QStringLiteral("Нет активного трека") : _title,
-				Qt::ElideRight,
-				l.titleRect.width()));
-
-		auto af = font();
-		af.setPixelSize(14);
-		p.setFont(af);
-		p.setPen(QColor(255, 255, 255, 178));
-		p.drawText(
-			l.artistRect,
-			Qt::AlignLeft | Qt::AlignVCenter,
-			QFontMetricsF(af).elidedText(
-				_artist.isEmpty() ? QStringLiteral("LotusGram Audio") : _artist,
-				Qt::ElideRight,
-				l.artistRect.width()));
-
-		// Copy button
-		const auto overCopy = l.copyBtnRect.contains(_hoverPos);
-		p.setBrush(QColor(255, 255, 255, overCopy ? 46 : 24));
-		p.setPen(QPen(QColor(255, 255, 255, 38), 1.0));
-		p.drawRoundedRect(l.copyBtnRect, 12.0, 12.0);
-		auto cf = font();
-		cf.setPixelSize(13);
-		cf.setBold(true);
-		p.setFont(cf);
-		p.setPen(_copiedFlash ? _accent.lighter(130) : Qt::white);
-		p.drawText(l.copyBtnRect, Qt::AlignCenter, _copiedFlash ? QStringLiteral("✓") : QStringLiteral("⧉"));
-	}
-
 	// 4. MD3 Expressive Wavy Seekbar + Vertical Pill Thumb
 	{
 		const auto barLeft = l.seekBarRect.left() + 4.0;
@@ -787,18 +872,19 @@ void ModernPlayerWindow::paintLeftStage(QPainter &p, const Layout &l) const {
 
 		// Unplayed track
 		p.setPen(QPen(QColor(255, 255, 255, 48), trackH, Qt::SolidLine, Qt::RoundCap));
-		p.drawLine(QPointF(barLeft, barY), QPointF(barRight, barY));
+		const auto rest = thumbX + 8.;
+		if (barRight > rest) p.drawLine(QPointF(rest, barY), QPointF(barRight, barY));
 
 		// Buffered track
-		if (_bufferedRatio > ratio && _bufferedRatio < 0.995) {
+		if (barLeft + barW * _bufferedRatio > rest && _bufferedRatio < 0.995) {
 			p.setPen(QPen(QColor(255, 255, 255, 84), trackH, Qt::SolidLine, Qt::RoundCap));
-			p.drawLine(QPointF(thumbX, barY), QPointF(barLeft + barW * _bufferedRatio, barY));
+			p.drawLine(QPointF(rest, barY), QPointF(barLeft + barW * _bufferedRatio, barY));
 		}
 
 		// Played wavy line
-		if (thumbX > barLeft + 2.0) {
+		if (thumbX > barLeft + 8.0) {
 			QPainterPath wave;
-			const auto len = thumbX - barLeft;
+			const auto len = thumbX - barLeft - 8.;
 			const auto steps = std::max(14, int(len / 2.2));
 			const auto amp = 2.7 * _waveAmp;
 			for (int i = 0; i <= steps; ++i) {
@@ -806,7 +892,7 @@ void ModernPlayerWindow::paintLeftStage(QPainter &p, const Layout &l) const {
 				const auto x = barLeft + len * t;
 				const auto edge = std::min(len * 0.28, 10.0);
 				const auto dStart = (edge > 0.1) ? std::clamp((x - barLeft) / edge, 0.0, 1.0) : 1.0;
-				const auto dEnd = (edge > 0.1) ? std::clamp((thumbX - x) / edge, 0.0, 1.0) : 1.0;
+				const auto dEnd = (edge > 0.1) ? std::clamp((thumbX - 8. - x) / edge, 0.0, 1.0) : 1.0;
 				const auto dy = amp * dStart * dEnd * std::sin((x - barLeft) * (2.0 * kPi / 26.0) - _phase * 4.4);
 				if (i == 0) wave.moveTo(x, barY + dy);
 				else wave.lineTo(x, barY + dy);
@@ -852,6 +938,7 @@ void ModernPlayerWindow::paintLeftStage(QPainter &p, const Layout &l) const {
 			(_durationMs > 0) ? FormatTimeMs(_durationMs) : QStringLiteral("--:--"));
 	}
 
+	if (p.clipBoundingRect().bottom() < l.playPauseRect.top() - 6.) return;
 	// 5. MD3 Transport Controls Row
 	{
 		const auto shuffleOn = (Core::App().settings().playerOrderMode() == Media::OrderMode::Shuffle);
@@ -992,18 +1079,20 @@ void ModernPlayerWindow::paintRightStage(QPainter &p, const Layout &l) const {
 	const auto glass = Settings::instance().liquidGlassEnabled();
 	const auto material = Settings::instance().materialEnabled();
 	const auto card = l.rightCardRect;
-	const auto radius = material ? 32. : 18.;
-	QLinearGradient surface(card.topLeft(), card.bottomRight());
-	surface.setColorAt(0., glass ? QColor(255,255,255,30) : LerpColor(QColor(21,22,30), _accent, .14));
-	surface.setColorAt(.55, glass ? QColor(9,12,22,102) : QColor(21,22,30));
-	surface.setColorAt(1., glass ? QColor(255,255,255,12) : QColor(18,19,26));
-	QLinearGradient rim(card.topLeft(), card.bottomRight());
-	rim.setColorAt(0., QColor(255,255,255,glass ? 125 : 25));
-	rim.setColorAt(.56, QColor(255,255,255,10));
-	rim.setColorAt(1., QColor(255,255,255,glass ? 58 : 20));
-	p.setBrush(surface);
-	p.setPen(QPen(QBrush(rim), 1.));
-	p.drawRoundedRect(card, radius, radius);
+	if (!l.narrow || _panelOpen) {
+		const auto radius = material ? 32. : 18.;
+		QLinearGradient surface(card.topLeft(), card.bottomRight());
+		surface.setColorAt(0., glass ? QColor(255,255,255,30) : LerpColor(QColor(21,22,30), _accent, .14));
+		surface.setColorAt(.55, glass ? QColor(9,12,22,102) : QColor(21,22,30));
+		surface.setColorAt(1., glass ? QColor(255,255,255,12) : QColor(18,19,26));
+		QLinearGradient rim(card.topLeft(), card.bottomRight());
+		rim.setColorAt(0., QColor(255,255,255,glass ? 125 : 25));
+		rim.setColorAt(.56, QColor(255,255,255,10));
+		rim.setColorAt(1., QColor(255,255,255,glass ? 58 : 20));
+		p.setBrush(surface);
+		p.setPen(QPen(QBrush(rim), 1.));
+		p.drawRoundedRect(card, radius, radius);
+	}
 	p.setPen(Qt::NoPen);
 	p.setBrush(QColor(0,0,0,55));
 	p.drawRoundedRect(l.tabLyricsRect.united(l.tabQueueRect), 18., 18.);
@@ -1028,10 +1117,11 @@ void ModernPlayerWindow::paintRightStage(QPainter &p, const Layout &l) const {
 			: QStringLiteral("Очередь (%1)").arg(_queue.size()),
 		_rightTab == RightTab::Queue);
 
+	if ((l.narrow && !_panelOpen) || !p.clipBoundingRect().intersects(card)) return;
 	p.save();
 	QPainterPath clip;
 	clip.addRoundedRect(l.rightContentRect, 14.0, 14.0);
-	p.setClipPath(clip);
+	p.setClipPath(clip, Qt::IntersectClip);
 	if (_rightTab == RightTab::Lyrics) {
 		paintLyrics(p, l.rightContentRect);
 	} else {
@@ -1082,19 +1172,34 @@ void ModernPlayerWindow::paintLyrics(QPainter &p, const QRectF &area) const {
 				p.setBrush(bg);
 				p.drawRoundedRect(r, 12.0, 12.0);
 			}
-			const auto focus = std::max(0., 1. - std::abs(_focusLine - i));
+			const auto focus = anim::Disabled() ? double(isActive) : std::max(0., 1. - std::abs(_focusLine - i));
 			lf.setPixelSize(int(std::clamp(area.width() / 35., 15., 20.) + focus * 3.));
 			lf.setBold(isActive || isHover);
 			p.setFont(lf);
 			p.setPen(isActive
-				? activeTint
+				? QColor(255,255,255,175)
 				: (i < activeIdx
 					? QColor(255, 255, 255, 108)
 					: QColor(255, 255, 255, 168)));
-			p.drawText(
-				r.adjusted(12.0, 4.0, -12.0, -4.0),
-				Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
-				_lyrics.syncedLines[i].text);
+			const auto textRect = r.adjusted(12. + focus * 5., 1., -12., -1.);
+			const auto &line = _lyrics.syncedLines[i];
+			const auto flags = Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap;
+			p.drawText(textRect, flags, line.text);
+			if (isActive && !anim::Disabled()) {
+				// LRC timestamps describe lines, so interpolate the light across the line.
+				const auto end = i + 1 < int(_lyrics.syncedLines.size())
+					? _lyrics.syncedLines[i + 1].timeMs : _durationMs;
+				const auto t = std::clamp(double(livePos - line.timeMs)
+					/ std::max(1., double(end - line.timeMs)), 0., 1.);
+				const auto span = std::min(textRect.width(), QFontMetricsF(lf).horizontalAdvance(line.text));
+				const auto edge = textRect.left() + t * (span + 38.);
+				QLinearGradient light(edge - 38., 0., edge, 0.);
+				light.setColorAt(0., activeTint);
+				light.setColorAt(.55, Qt::white);
+				light.setColorAt(1., Qt::transparent);
+				p.setPen(QPen(QBrush(light), 1.));
+				p.drawText(textRect, flags, line.text);
+			}
 		}
 		return;
 	}
@@ -1224,6 +1329,7 @@ void ModernPlayerWindow::mousePressEvent(QMouseEvent *e) {
 	}
 	const auto pt = e->position();
 	const auto l = computeLayout();
+	if (l.narrow && _panelOpen) return;
 	if (l.seekBarRect.adjusted(-4, -6, 4, 6).contains(pt) && _durationMs > 0) {
 		_draggingSeek = true;
 		if (const auto player = Media::Player::instance()) {
@@ -1248,6 +1354,7 @@ void ModernPlayerWindow::mousePressEvent(QMouseEvent *e) {
 }
 
 void ModernPlayerWindow::mouseMoveEvent(QMouseEvent *e) {
+	const auto old = _hoverPos;
 	_hoverPos = e->position();
 	const auto l = computeLayout();
 	if (_draggingSeek) {
@@ -1266,7 +1373,7 @@ void ModernPlayerWindow::mouseMoveEvent(QMouseEvent *e) {
 		setVolumeRatio(ratio);
 		return;
 	}
-	const auto clickable = l.playPauseRect.contains(_hoverPos)
+	const auto clickable = l.back.contains(_hoverPos) || l.playPauseRect.contains(_hoverPos)
 		|| l.prevRect.contains(_hoverPos)
 		|| l.nextRect.contains(_hoverPos)
 		|| l.shuffleRect.contains(_hoverPos)
@@ -1280,7 +1387,15 @@ void ModernPlayerWindow::mouseMoveEvent(QMouseEvent *e) {
 		|| l.tabQueueRect.contains(_hoverPos)
 		|| l.rightContentRect.contains(_hoverPos);
 	setCursor(clickable ? Qt::PointingHandCursor : Qt::ArrowCursor);
-	update();
+	const auto invalidate = [&](QPointF pt) {
+		if (l.rightContentRect.contains(pt)) {
+			update(QRectF(l.rightContentRect.left(), pt.y() - 64., l.rightContentRect.width(), 128.).toAlignedRect());
+		} else {
+			update(QRectF(pt.x() - 150., pt.y() - 76., 300., 152.).toAlignedRect());
+		}
+	};
+	invalidate(old);
+	invalidate(_hoverPos);
 }
 
 void ModernPlayerWindow::mouseReleaseEvent(QMouseEvent *e) {
@@ -1305,35 +1420,44 @@ void ModernPlayerWindow::mouseReleaseEvent(QMouseEvent *e) {
 	}
 
 	const auto player = Media::Player::instance();
-	if (l.playPauseRect.contains(pt)) {
-		if (player) player->playPause(AudioMsgId::Type::Song);
-	} else if (l.prevRect.contains(pt)) {
-		if (player) player->previous(AudioMsgId::Type::Song);
-	} else if (l.nextRect.contains(pt)) {
-		if (player) player->next(AudioMsgId::Type::Song);
-	} else if (l.shuffleRect.contains(pt)) {
-		toggleShuffle();
-	} else if (l.repeatRect.contains(pt)) {
-		cycleRepeat();
-	} else if (l.speedRect.contains(pt)) {
-		cycleSpeed();
-	} else if (l.muteRect.contains(pt)) {
-		toggleMute();
-	} else if (l.copyBtnRect.contains(pt)) {
-		if (const auto cb = QGuiApplication::clipboard()) {
-			cb->setText(_artist.isEmpty() ? _title : (_artist + QStringLiteral(" — ") + _title));
+	if (l.back.contains(pt)) {
+		if (l.narrow && _panelOpen) { _panelOpen = false; update(); }
+		else close();
+		return;
+	}
+	if (l.tabLyricsRect.contains(pt) || l.tabQueueRect.contains(pt)) {
+		_panelOpen = true;
+		_rightTab = l.tabLyricsRect.contains(pt) ? RightTab::Lyrics : RightTab::Queue;
+		if (_rightTab == RightTab::Queue) refreshQueue();
+		update();
+		return;
+	}
+	if (!l.narrow || !_panelOpen) {
+		if (l.playPauseRect.contains(pt)) {
+			if (player) player->playPause(AudioMsgId::Type::Song);
+		} else if (l.prevRect.contains(pt)) {
+			if (player) player->previous(AudioMsgId::Type::Song);
+		} else if (l.nextRect.contains(pt)) {
+			if (player) player->next(AudioMsgId::Type::Song);
+		} else if (l.shuffleRect.contains(pt)) {
+			toggleShuffle();
+		} else if (l.repeatRect.contains(pt)) {
+			cycleRepeat();
+		} else if (l.speedRect.contains(pt)) {
+			cycleSpeed();
+		} else if (l.muteRect.contains(pt)) {
+			toggleMute();
+		} else if (l.copyBtnRect.contains(pt)) {
+			if (const auto cb = QGuiApplication::clipboard()) {
+				cb->setText(_artist.isEmpty() ? _title : (_artist + QStringLiteral(" — ") + _title));
+			}
+			_copiedFlash = true;
+			_copiedTicks = 45;
+			update();
 		}
-		_copiedFlash = true;
-		_copiedTicks = 45;
-		update();
-	} else if (l.tabLyricsRect.contains(pt)) {
-		_rightTab = RightTab::Lyrics;
-		update();
-	} else if (l.tabQueueRect.contains(pt)) {
-		_rightTab = RightTab::Queue;
-		refreshQueue();
-		update();
-	} else if (_rightTab == RightTab::Lyrics && l.rightContentRect.contains(pt)) {
+		if (l.narrow) return;
+	}
+	if (_rightTab == RightTab::Lyrics && l.rightContentRect.contains(pt)) {
 		for (const auto &[rect, timeMs] : _lyricHitRects) {
 			if (rect.contains(pt) && _durationMs > 0) {
 				const auto ratio = std::clamp(double(timeMs) / double(_durationMs), 0.0, 1.0);
@@ -1357,6 +1481,7 @@ void ModernPlayerWindow::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void ModernPlayerWindow::wheelEvent(QWheelEvent *e) {
+	if (computeLayout().narrow && !_panelOpen) return;
 	const auto l = computeLayout();
 	const auto deltaY = e->angleDelta().y();
 	if (deltaY == 0) {
@@ -1388,7 +1513,8 @@ void ModernPlayerWindow::keyPressEvent(QKeyEvent *e) {
 		if (player) player->playPause(AudioMsgId::Type::Song);
 		return;
 	case Qt::Key_Escape:
-		close();
+		if (computeLayout().narrow && _panelOpen) { _panelOpen = false; update(); }
+		else close();
 		return;
 	case Qt::Key_Left:
 		if (player && _durationMs > 0) {

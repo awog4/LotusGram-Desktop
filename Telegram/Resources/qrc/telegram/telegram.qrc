@@ -23,6 +23,11 @@
     <file alias="art/premium/diamond/vertices.bin">../../art/premium/diamond/vertices.bin</file>
     <file alias="art/premium/diamond/widths.bin">../../art/premium/diamond/widths.bin</file>
     <file alias="day-blue.tdesktop-theme">../../day-blue.tdesktop-theme</file>
+    <file alias="lotus/Mint.tdesktop-theme">../../lotus/Mint.tdesktop-theme</file>
+    <file alias="lotus/Lotus.tdesktop-theme">../../lotus/Lotus.tdesktop-theme</file>
+    <file alias="lotus/Indigo.tdesktop-theme">../../lotus/Indigo.tdesktop-theme</file>
+    <file alias="lotus/Peach.tdesktop-theme">../../lotus/Peach.tdesktop-theme</file>
+    <file alias="lotus/Graphite.tdesktop-theme">../../lotus/Graphite.tdesktop-theme</file>
     <file alias="night.tdesktop-theme">../../night.tdesktop-theme</file>
     <file alias="night-green.tdesktop-theme">../../night-green.tdesktop-theme</file>
     <file alias="day-custom-base.tdesktop-theme">../../day-custom-base.tdesktop-theme</file>

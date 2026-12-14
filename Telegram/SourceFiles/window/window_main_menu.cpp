@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "lotusgram/lotusgram_surface.h"
 #include "window/window_main_menu.h"
 #include "lotusgram/lotusgram_settings.h"
 
@@ -962,6 +963,7 @@ void MainMenu::paintEvent(QPaintEvent *e) {
 
 	p.fillRect(clip, st::mainMenuBg);
 	if (cover.intersects(clip)) {
+		LotusGram::PaintSurface(p, cover, st::mainMenuBg->c, st::windowBgActive->c);
 		drawName(p);
 	}
 }

@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "lotusgram/lotusgram_surface.h"
 #include "history/view/controls/history_view_compose_controls.h"
 
 #include "api/api_chat_participants.h"
@@ -6082,6 +6083,7 @@ void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 		p.drawRoundedRect(full, _st.radius, _st.radius);
 	} else {
 		p.fillRect(clip, _st.bg);
+		LotusGram::PaintSurface(p, full, _st.bg->c, st::windowBgActive->c);
 	}
 }
 
