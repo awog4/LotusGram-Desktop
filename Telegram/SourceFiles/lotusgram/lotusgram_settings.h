@@ -4,6 +4,8 @@ This file is part of LotusGram Desktop.
 #pragma once
 
 #include <QtCore/QString>
+#include <map>
+#include <memory>
 #include <rpl/event_stream.h>
 #include <rpl/producer.h>
 #include <rpl/variable.h>
@@ -17,19 +19,23 @@ public:
 	void load();
 	void save() const;
 
+	Settings &ghost(uint64 id);
+	bool customGhost(uint64 id) const { return _accounts.count(id) != 0; }
+	void setCustomGhost(uint64 id, bool custom);
+	int locks() const { return _locks; }
+	void setLocks(int mask) { _locks = mask & 31; notifyChanged(); }
+	int silentMode() const { return _silent; }
+	void setSilentMode(int mode) { _silent = mode; notifyChanged(); }
+	bool playerEnabled() const { return _player; }
+	void setPlayerEnabled(bool on) { _player = on; notifyChanged(); }
+	bool materialEnabled() const { return _material; }
+	void setMaterialEnabled(bool on) { _material = on; notifyChanged(); }
+	bool presenceHidden() const;
 	// Ghost Mode settings
-	[[nodiscard]] bool sendReadMessages() const {
-		return _sendReadMessages || _allowReadDepth > 0;
-	}
+
 	[[nodiscard]] bool sendReadMessagesRaw() const { return _sendReadMessages; }
 	void setSendReadMessages(bool value);
 
-	struct ScopedAllowRead final {
-		ScopedAllowRead() { ++Settings::instance()._allowReadDepth; }
-		~ScopedAllowRead() { --Settings::instance()._allowReadDepth; }
-		ScopedAllowRead(const ScopedAllowRead &) = delete;
-		ScopedAllowRead &operator=(const ScopedAllowRead &) = delete;
-	};
 
 	[[nodiscard]] bool sendReadStories() const { return _sendReadStories; }
 	void setSendReadStories(bool value);
@@ -68,7 +74,6 @@ public:
 
 	[[nodiscard]] bool isGhostModeActive() const;
 	void setGhostModeEnabled(bool enabled);
-	[[nodiscard]] rpl::producer<bool> ghostModeActiveValue() const;
 
 	// Discord RPC & Profile Listening settings
 	[[nodiscard]] bool discordRpcEnabled() const { return _discordRpcEnabled; }
@@ -116,8 +121,12 @@ private:
 	[[nodiscard]] QString settingsFilePath() const;
 	void notifyChanged();
 
+	std::map<uint64, std::unique_ptr<Settings>> _accounts;
+	int _locks = 0;
+	int _silent = 0;
+	bool _player = true;
+	bool _material = true;
 	bool _loaded = false;
-	int _allowReadDepth = 0;
 
 	// Ghost mode (true = normal Telegram behavior, false = ghost/suppressed)
 	bool _sendReadMessages = true;
@@ -125,7 +134,7 @@ private:
 	bool _sendOnlinePackets = true;
 	bool _sendUploadProgress = true;
 	bool _sendOfflinePacketAfterOnline = false;
-	bool _markReadAfterSend = true;
+	bool _markReadAfterSend = false;
 	bool _useScheduledMessages = false;
 
 	// Appearance & Formatting
@@ -134,19 +143,18 @@ private:
 	bool _showSecondsInTime = false;
 
 	// Discord RPC & Music
-	bool _discordRpcEnabled = true;
+	bool _discordRpcEnabled = false;
 	bool _discordRpcShowMusic = true;
 	bool _discordRpcShowIdle = true;
 	QString _discordRpcClientId = QStringLiteral("1359570425982943352");
-	bool _showListeningInProfile = true;
+	bool _showListeningInProfile = false;
 
 	// Server Badges & Music RPC
 	bool _showServerBadges = true;
-	bool _shareListeningStatus = true;
+	bool _shareListeningStatus = false;
 	bool _hideListeningInGhost = true;
 	QString _rpcClientToken;
 
-	rpl::variable<bool> _ghostModeActive = false;
 	rpl::variable<bool> _liquidGlassVar = false;
 	rpl::event_stream<> _changes;
 };

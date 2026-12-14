@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_item_helpers.h"
+#include "lotusgram/lotusgram_settings.h"
 
 #include "api/api_reactions_notify_settings.h"
 #include "api/api_text_entities.h"
@@ -630,7 +631,8 @@ QString NewMessagePostAuthor(const Api::SendAction &action) {
 bool ShouldSendSilent(
 		not_null<PeerData*> peer,
 		const Api::SendOptions &options) {
-	return options.sendSilent()
+	const auto silent = LotusGram::Settings::instance().ghost(peer->session().userId().bare).silentMode();
+	return options.sendSilent() || silent == 1 || (silent == 2 && !peer->isUser())
 		|| (peer->isBroadcast()
 			&& peer->owner().notifySettings().silentPosts(peer))
 		|| (peer->session().supportMode()

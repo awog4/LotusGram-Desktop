@@ -4,6 +4,7 @@ This file is part of LotusGram Desktop.
 #include "lotusgram/lotusgram_now_playing_box.h"
 
 #include "base/timer.h"
+#include "lotusgram/lotusgram_settings.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
@@ -60,7 +61,7 @@ public:
 	, _onClose(std::move(onClose))
 	, _animTimer([=] { tick(); }) {
 		setMouseTracking(true);
-		setFixedHeight(520);
+		setFixedHeight(506);
 		applyCover(_cover);
 		loadRemoteCoverIfNeeded();
 
@@ -77,7 +78,8 @@ public:
 					_lyricsLoading = false;
 					_lyrics = {};
 					_cover = QImage();
-					applyCover(_cover);
+					_blurredBg = QImage();
+					++_revision;
 					loadRemoteCoverIfNeeded();
 					if (_lyricsMode) {
 						loadLyrics();
@@ -105,7 +107,7 @@ protected:
 		p.fillRect(fullRect, QColor(0x0E, 0x0E, 0x14));
 		if (!_blurredBg.isNull()) {
 			p.save();
-			p.setOpacity(0.75);
+			p.setOpacity(Settings::instance().liquidGlassEnabled() ? .92 : .52);
 			p.drawImage(fullRect, _blurredBg);
 			p.restore();
 		}
@@ -120,6 +122,17 @@ protected:
 			vignette.setColorAt(0.55, QColor(11, 11, 18, 212));
 			vignette.setColorAt(1.0, QColor(8, 8, 13, 245));
 			p.fillRect(fullRect, vignette);
+		}
+
+		if (Settings::instance().liquidGlassEnabled()) {
+			const auto pane = fullRect.adjusted(12., 64., -12., -12.);
+			QLinearGradient gloss(pane.topLeft(), pane.bottomRight());
+			gloss.setColorAt(0., QColor(255,255,255,31));
+			gloss.setColorAt(.62, QColor(255,255,255,6));
+			gloss.setColorAt(1., QColor(255,255,255,18));
+			p.setPen(QPen(QColor(255,255,255,52), 1.));
+			p.setBrush(gloss);
+			p.drawRoundedRect(pane, 28., 28.);
 		}
 
 		// 2. Top Header: Live Equalizer Source Pill + Close Button
@@ -185,7 +198,7 @@ protected:
 			p.rotate(std::fmod(_phase * 7.5, 360.0));
 			QPainterPath flower;
 			constexpr auto kSteps = 120;
-			const auto R = 96.0;
+			const auto R = 98. + 3. * std::sin(_phase * 2.);
 			for (int i = 0; i <= kSteps; ++i) {
 				const auto theta = (2.0 * kPi * i) / kSteps;
 				const auto r = R * (0.935 + 0.065 * std::cos(12.0 * theta));
@@ -206,11 +219,11 @@ protected:
 			flowerGrad.setColorAt(1.0, halo2);
 			p.setPen(QPen(QColor(255, 255, 255, 40), 1.0));
 			p.setBrush(flowerGrad);
-			p.drawPath(flower);
+			if (Settings::instance().materialEnabled()) p.drawPath(flower);
 			p.restore();
 
 			// Upright 148x148 Squircle Cover Art
-			const auto covSz = 148.0;
+			const auto covSz = 154. + 10. * _intro;
 			const QRectF covRect(
 				center.x() - covSz / 2.0,
 				center.y() - covSz / 2.0,
@@ -221,17 +234,10 @@ protected:
 			clip.addRoundedRect(covRect, 34.0, 34.0);
 			p.setClipPath(clip);
 			if (!_cover.isNull()) {
-				const auto scaled = _cover.scaled(
-					int(covSz * style::DevicePixelRatio()),
-					int(covSz * style::DevicePixelRatio()),
-					Qt::KeepAspectRatioByExpanding,
-					Qt::SmoothTransformation);
-				const auto sx = (scaled.width() - int(covSz * style::DevicePixelRatio())) / 2;
-				const auto sy = (scaled.height() - int(covSz * style::DevicePixelRatio())) / 2;
-				p.drawImage(
-					covRect,
-					scaled,
-					QRect(sx, sy, int(covSz * style::DevicePixelRatio()), int(covSz * style::DevicePixelRatio())));
+				const auto side = std::min(_cover.width(), _cover.height());
+				p.setOpacity(_intro);
+				p.setRenderHint(QPainter::SmoothPixmapTransform);
+				p.drawImage(covRect, _cover, QRect((_cover.width()-side)/2, (_cover.height()-side)/2, side, side));
 			} else {
 				QLinearGradient ph(covRect.topLeft(), covRect.bottomRight());
 				ph.setColorAt(0.0, QColor(0x28, 0x2B, 0x38));
@@ -311,19 +317,19 @@ protected:
 		}
 
 		// 4. Title & Artist Typography
-		auto y = 286.0;
+		auto y = 272.0;
 		{
 			auto titleFont = font();
-			titleFont.setPixelSize(21);
+			titleFont.setPixelSize(19);
+			if (QFontMetricsF(titleFont).horizontalAdvance(_track.title) > w - 48.) titleFont.setPixelSize(16);
 			titleFont.setBold(true);
 			p.setFont(titleFont);
 			p.setPen(Qt::white);
 			const auto fm = QFontMetricsF(titleFont);
-			p.drawText(
-				QRectF(24.0, y, w - 48.0, 28.0),
-				Qt::AlignCenter,
-				fm.elidedText(_track.title, Qt::ElideRight, w - 48.0));
-			y += 28.0;
+			const auto wrapped = fm.horizontalAdvance(_track.title) > w - 48.;
+			p.drawText(QRectF(24., y, w-48., 44.), Qt::AlignCenter | Qt::TextWordWrap,
+				fm.elidedText(_track.title, Qt::ElideRight, (w-48.) * (wrapped ? 1.8 : 1.)));
+			y += 44.;
 
 			auto artistFont = font();
 			artistFont.setPixelSize(14);
@@ -406,7 +412,7 @@ protected:
 
 			auto drawConnectedBtn = [&](const QRectF &r, bool isLeft, const QColor &fill, const QString &text) {
 				const auto outerR = 23.0;
-				const auto innerR = 8.0;
+				const auto innerR = Settings::instance().materialEnabled() ? 7. : 23.;
 				QPainterPath path;
 				if (isLeft) {
 					path.moveTo(r.left() + outerR, r.top());
@@ -476,7 +482,7 @@ protected:
 			p.drawText(
 				_lyricsRect,
 				Qt::AlignCenter,
-				_lyricsMode ? QStringLiteral("Показать обложку") : QStringLiteral("Текст песни (Lyrics)"));
+				_lyricsMode ? QStringLiteral("Показать обложку") : QStringLiteral("Текст песни"));
 		}
 	}
 
@@ -536,6 +542,7 @@ protected:
 private:
 	void tick() {
 		_phase += 0.033;
+		_intro += (1. - _intro) * .22;
 		if (_copiedTicks > 0 && --_copiedTicks == 0) {
 			_copiedFlash = false;
 		}
@@ -544,6 +551,7 @@ private:
 
 	void applyCover(const QImage &img) {
 		if (!img.isNull()) {
+			_intro = 0.;
 			_cover = img;
 			_blurredBg = BlurBackdrop(img);
 			_accent = ExtractAccentColor(img, QColor(0xE9, 0x74, 0xB4));
@@ -557,8 +565,8 @@ private:
 		}
 		const auto guard = QPointer<NowPlayingCardWidget>(this);
 		if (!_track.coverUrl.isEmpty()) {
-			ServerClient::instance().fetchCoverByUrl(_track.coverUrl, [guard](QImage img) {
-				if (guard && !img.isNull()) {
+			ServerClient::instance().fetchCoverByUrl(_track.coverUrl, [guard, revision = _revision](QImage img) {
+				if (guard && guard->_revision == revision && !img.isNull()) {
 					guard->applyCover(img);
 				}
 			});
@@ -567,8 +575,8 @@ private:
 		ServerClient::instance().fetchTrackCover(
 			_track.artist,
 			_track.title,
-			[guard](QImage img, QString) {
-				if (guard && !img.isNull()) {
+			[guard, revision = _revision](QImage img, QString) {
+				if (guard && guard->_revision == revision && !img.isNull()) {
 					guard->applyCover(img);
 				}
 			});
@@ -583,8 +591,8 @@ private:
 			_track.artist,
 			_track.title,
 			durSec,
-			[guard](LyricsResult res) {
-				if (!guard) {
+			[guard, revision = _revision](LyricsResult res) {
+				if (!guard || guard->_revision != revision) {
 					return;
 				}
 				guard->_lyricsLoading = false;
@@ -595,6 +603,8 @@ private:
 	}
 
 	RpcTrackInfo _track;
+	int _revision = 0;
+	double _intro = 0.;
 	QImage _cover;
 	QImage _blurredBg;
 	QColor _accent = QColor(0xE9, 0x74, 0xB4);
@@ -627,7 +637,7 @@ void ShowNowPlayingBox(
 		const RpcTrackInfo &track,
 		QImage localCover) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(388);
+		box->setWidth(404);
 		box->setNoContentMargin(true);
 		box->addRow(
 			object_ptr<NowPlayingCardWidget>(

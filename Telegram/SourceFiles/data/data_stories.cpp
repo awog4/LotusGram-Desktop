@@ -1263,6 +1263,9 @@ void Stories::markAsRead(FullStoryId id, bool viewed) {
 		setViewedSelfTill(id.story);
 		return;
 	}
+	if (!LotusGram::Settings::instance().ghost(session().userId().bare).sendReadStories()) {
+		return;
+	}
 	const auto maybeStory = lookup(id);
 	if (!maybeStory) {
 		return;
@@ -1440,7 +1443,7 @@ void Stories::toggleHidden(
 void Stories::sendMarkAsReadRequest(
 		not_null<PeerData*> peer,
 		StoryId tillId) {
-	if (!LotusGram::Settings::instance().sendReadStories()) {
+	if (!LotusGram::Settings::instance().ghost(session().userId().bare).sendReadStories()) {
 		checkQuitPreventFinished();
 		return;
 	}
@@ -1488,6 +1491,11 @@ void Stories::sendMarkAsReadRequests() {
 }
 
 void Stories::sendIncrementViewsRequests() {
+	if (!LotusGram::Settings::instance().ghost(session().userId().bare).sendReadStories()) {
+		_incrementViewsPending.clear();
+		checkQuitPreventFinished();
+		return;
+	}
 	if (_incrementViewsPending.empty()) {
 		return;
 	}

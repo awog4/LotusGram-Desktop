@@ -8,12 +8,16 @@ This file is part of LotusGram Desktop.
 #include "lotusgram/lotusgram_server.h"
 #include "lotusgram/lotusgram_settings.h"
 #include "settings/settings_common.h"
+#include "main/main_session.h"
+#include "ui/wrap/slide_wrap.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
+#include "window/themes/window_theme_preview.h"
+#include <QtCore/QRegularExpression>
 
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
@@ -21,6 +25,30 @@ This file is part of LotusGram Desktop.
 
 namespace Settings {
 namespace {
+
+void PreviewLotusTheme(bool glass) {
+	const auto base = Window::Theme::ReadPaletteContent(u":/gui/night.tdesktop-theme"_q);
+	if (!base) return;
+	// Remap the blue family of Night, preserving alpha, aliases and semantic colors.
+	auto palette = QString::fromUtf8(*base);
+	const auto hex = QRegularExpression(u":\\s*#([0-9a-fA-F]{6})"_q);
+	auto matches = hex.globalMatch(palette);
+	auto output = palette;
+	while (matches.hasNext()) {
+		const auto m = matches.next();
+		auto c = QColor::fromRgb(m.captured(1).toUInt(nullptr, 16));
+		if (c.hslHue() < 188 || c.hslHue() > 235) continue;
+		const auto tone = c.lightness();
+		const auto dark = tone < 90;
+		c.setHsl(glass ? (dark ? 218 : 176) : (dark ? 270 : 322),
+			dark ? (glass ? 84 : 48) : (glass ? 126 : 138),
+			std::clamp(tone + (dark ? -4 : 9), 0, 255));
+		output.replace(m.capturedStart(1), 6, c.name().mid(1));
+	}
+	if (auto preview = Window::Theme::PreviewFromFile(output.toUtf8(), QString(), {})) {
+		Window::Theme::Apply(std::move(preview));
+	}
+}
 
 void ShowDiscordClientIdBox(not_null<Ui::GenericBox*> box) {
 	box->setTitle(rpl::single(u"Discord Application ID"_q));
@@ -65,191 +93,133 @@ rpl::producer<QString> LotusGramSection::title() {
 
 void LotusGramSection::setupContent() {
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-	auto &settings = LotusGram::Settings::instance();
-
-	Ui::AddSkip(content);
-	Ui::AddSubsectionTitle(content, rpl::single(u"Режим призрака (Ghost Mode)"_q));
-
-	const auto ghostMaster = content->add(
-		object_ptr<Ui::SettingsButton>(
-			content,
-			rpl::single(u"Режим призрака"_q),
-			st::settingsButtonNoIcon));
-	ghostMaster->toggleOn(settings.ghostModeActiveValue());
-	ghostMaster->toggledChanges(
-	) | rpl::filter([](bool toggled) {
-		return toggled != LotusGram::Settings::instance().isGhostModeActive();
-	}) | rpl::on_next([](bool toggled) {
-		LotusGram::Settings::instance().setGhostModeEnabled(toggled);
-	}, ghostMaster->lifetime());
-
-	const auto addToggle = [&](
-			const QString &label,
-			Fn<bool()> getter,
-			Fn<void(bool)> setter) {
-		const auto btn = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				rpl::single(label),
-				st::settingsButtonNoIcon));
-		btn->toggleOn(
-			rpl::single(rpl::empty)
-				| rpl::then(LotusGram::Settings::instance().changes())
-				| rpl::map([=] { return getter(); })
-				| rpl::distinct_until_changed());
-		btn->toggledChanges(
-		) | rpl::filter([=](bool toggled) {
-			return toggled != getter();
-		}) | rpl::on_next([=](bool toggled) {
-			setter(toggled);
-		}, btn->lifetime());
+	using Config = LotusGram::Settings;
+	const auto id = controller()->session().userId().bare;
+	const auto ghost = [=]() -> Config & { return Config::instance().ghost(id); };
+	const auto section = [&](QString title) {
+		Ui::AddSkip(content);
+		Ui::AddDivider(content);
+		Ui::AddSkip(content);
+		Ui::AddSubsectionTitle(content, rpl::single(std::move(title)));
+	};
+	const auto value = [](auto getter) {
+		return rpl::single(rpl::empty) | rpl::then(Config::instance().changes())
+			| rpl::map(getter);
+	};
+	auto rows = content;
+	const auto toggle = [&](QString label, auto get, auto set) {
+		const auto button = rows->add(object_ptr<Ui::SettingsButton>(
+			rows, rpl::single(std::move(label)), st::settingsButtonNoIcon));
+		button->toggleOn(value(get));
+		button->toggledChanges() | rpl::on_next([=](bool on) {
+			if (on != get()) set(on);
+		}, button->lifetime());
+	};
+	const auto group = [&](auto get) {
+		const auto wrap = content->add(object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			content, object_ptr<Ui::VerticalLayout>(content)));
+		wrap->toggleOn(value(get));
+		return wrap->entity();
+	};
+	const auto option = [&](QString title, auto get, auto set) {
+		toggle(title, [=] { return (Config::instance().*get)(); },
+			[=](bool on) { (Config::instance().*set)(on); });
 	};
 
-	addToggle(
-		u"Не читать сообщения"_q,
-		[] { return !LotusGram::Settings::instance().sendReadMessagesRaw(); },
-		[](bool v) { LotusGram::Settings::instance().setSendReadMessages(!v); });
-
-	addToggle(
-		u"Не читать истории"_q,
-		[] { return !LotusGram::Settings::instance().sendReadStories(); },
-		[](bool v) { LotusGram::Settings::instance().setSendReadStories(!v); });
-
-	addToggle(
-		u"Не отправлять статус «В сети»"_q,
-		[] { return !LotusGram::Settings::instance().sendOnlinePackets(); },
-		[](bool v) { LotusGram::Settings::instance().setSendOnlinePackets(!v); });
-
-	addToggle(
-		u"Не отправлять статус «Печатает...»"_q,
-		[] { return !LotusGram::Settings::instance().sendUploadProgress(); },
-		[](bool v) { LotusGram::Settings::instance().setSendUploadProgress(!v); });
-
-	addToggle(
-		u"Отправлять «Не в сети» после сообщения"_q,
-		[] { return LotusGram::Settings::instance().sendOfflinePacketAfterOnline(); },
-		[](bool v) { LotusGram::Settings::instance().setSendOfflinePacketAfterOnline(v); });
-
-	addToggle(
-		u"Читать чат после отправки сообщения"_q,
-		[] { return LotusGram::Settings::instance().markReadAfterSend(); },
-		[](bool v) { LotusGram::Settings::instance().setMarkReadAfterSend(v); });
-
-	addToggle(
-		u"Режим отложки (отправка без входа в сеть)"_q,
-		[] { return LotusGram::Settings::instance().useScheduledMessages(); },
-		[](bool v) { LotusGram::Settings::instance().setUseScheduledMessages(v); });
-
 	Ui::AddSkip(content);
-	Ui::AddDivider(content);
-	Ui::AddSkip(content);
+	Ui::AddSubsectionTitle(content, rpl::single(u"Оформление"_q));
+	for (const auto glass : { true, false }) {
+		AddButtonWithLabel(content,
+			rpl::single(glass ? u"Стекло · Мята"_q : u"Material 3 · Лотос"_q),
+			rpl::single(u"Примерить"_q), st::settingsButtonNoIcon
+		)->addClickHandler([=] { PreviewLotusTheme(glass); });
+	}
+	option(u"Liquid Glass"_q, &Config::liquidGlassEnabled, &Config::setLiquidGlassEnabled);
+	option(u"Material 3"_q, &Config::materialEnabled, &Config::setMaterialEnabled);
+	option(u"Числа без округления"_q, &Config::showExactNumbers, &Config::setShowExactNumbers);
+	option(u"Секунды в сообщениях"_q, &Config::showSecondsInTime, &Config::setShowSecondsInTime);
 
-	Ui::AddSubsectionTitle(content, rpl::single(u"Внешний вид и интерфейс"_q));
+	section(u"Музыка"_q);
+	toggle(u"Плеер LotusGram"_q, [] { return Config::instance().playerEnabled(); },
+		[](bool on) {
+			Config::instance().setPlayerEnabled(on);
+			if (!on) LotusGram::ModernPlayerWindow::CloseIfOpen();
+		});
+	rows = group([] { return Config::instance().playerEnabled(); });
+	AddButtonWithLabel(rows, rpl::single(u"Полный плеер"_q),
+		rpl::single(u"Открыть"_q), st::settingsButtonNoIcon
+	)->addClickHandler([=] { LotusGram::ModernPlayerWindow::Show(controller()); });
+	AddButtonWithLabel(rows, rpl::single(u"Компактный плеер"_q),
+		rpl::single(u"Открыть"_q), st::settingsButtonNoIcon
+	)->addClickHandler([=] { LotusGram::ShowMusicPlayerBox(controller()); });
+	rows = content;
 
-	addToggle(
-		u"Дизайн Liquid Glass"_q,
-		[] { return LotusGram::Settings::instance().liquidGlassEnabled(); },
-		[](bool v) { LotusGram::Settings::instance().setLiquidGlassEnabled(v); });
+	section(u"Профиль"_q);
+	option(u"Значки команды"_q, &Config::showServerBadges, &Config::setShowServerBadges);
+	option(u"Видеть треки в профилях"_q, &Config::showListeningInProfile, &Config::setShowListeningInProfile);
+	option(u"Делиться своим треком"_q, &Config::shareListeningStatus, &Config::setShareListeningStatus);
+	Ui::AddDividerText(content, rpl::single(u"Если делиться треком, сервер LotusGram получит ваш ID, исполнителя, название и позицию воспроизведения."_q));
 
-	addToggle(
-		u"Точные (неокруглённые) числа"_q,
-		[] { return LotusGram::Settings::instance().showExactNumbers(); },
-		[](bool v) { LotusGram::Settings::instance().setShowExactNumbers(v); });
+	section(u"Discord"_q);
+	option(u"Discord Rich Presence"_q, &Config::discordRpcEnabled, &Config::setDiscordRpcEnabled);
+	rows = group([] { return Config::instance().discordRpcEnabled(); });
+	option(u"Показывать музыку"_q, &Config::discordRpcShowMusic, &Config::setDiscordRpcShowMusic);
+	option(u"Статус без музыки"_q, &Config::discordRpcShowIdle, &Config::setDiscordRpcShowIdle);
+	AddButtonWithLabel(rows, rpl::single(u"ID приложения"_q),
+		rpl::single(u"Изменить"_q), st::settingsButtonNoIcon
+	)->addClickHandler([=] { controller()->show(Box(ShowDiscordClientIdBox)); });
+	rows = content;
 
-	addToggle(
-		u"Показывать секунды во времени"_q,
-		[] { return LotusGram::Settings::instance().showSecondsInTime(); },
-		[](bool v) { LotusGram::Settings::instance().setShowSecondsInTime(v); });
-
-	Ui::AddSkip(content);
-	Ui::AddDivider(content);
-	Ui::AddSkip(content);
-
-	Ui::AddSubsectionTitle(content, rpl::single(u"Discord RPC и музыка"_q));
-
-	addToggle(
-		u"Включить Discord RPC"_q,
-		[] { return LotusGram::Settings::instance().discordRpcEnabled(); },
-		[](bool v) { LotusGram::Settings::instance().setDiscordRpcEnabled(v); });
-
-	addToggle(
-		u"Показывать играющую музыку в Discord"_q,
-		[] { return LotusGram::Settings::instance().discordRpcShowMusic(); },
-		[](bool v) { LotusGram::Settings::instance().setDiscordRpcShowMusic(v); });
-
-	addToggle(
-		u"Показывать статус LotusGram без музыки"_q,
-		[] { return LotusGram::Settings::instance().discordRpcShowIdle(); },
-		[](bool v) { LotusGram::Settings::instance().setDiscordRpcShowIdle(v); });
-
-	addToggle(
-		u"Показывать «Слушает ·» с обложкой в профиле"_q,
-		[] { return LotusGram::Settings::instance().showListeningInProfile(); },
-		[](bool v) { LotusGram::Settings::instance().setShowListeningInProfile(v); });
-
-	addToggle(
-		u"Передавать текущий трек на сервер (Now Playing)"_q,
-		[] { return LotusGram::Settings::instance().shareListeningStatus(); },
-		[](bool v) { LotusGram::Settings::instance().setShareListeningStatus(v); });
-
-	addToggle(
-		u"Скрывать играющий трек в режиме призрака"_q,
-		[] { return LotusGram::Settings::instance().hideListeningInGhost(); },
-		[](bool v) { LotusGram::Settings::instance().setHideListeningInGhost(v); });
-
-	AddButtonWithLabel(
-		content,
-		rpl::single(u"Открыть плеер LotusGram (MD3)"_q),
-		rpl::single(u"Окно"_q),
-		st::settingsButtonNoIcon
+	section(u"Режим призрака"_q);
+	toggle(u"Отдельно для этого аккаунта"_q, [=] { return Config::instance().customGhost(id); },
+		[=](bool on) { Config::instance().setCustomGhost(id, on); });
+	toggle(u"Режим призрака"_q, [=] { return ghost().isGhostModeActive(); },
+		[=](bool on) { ghost().setGhostModeEnabled(on); });
+	toggle(u"Скрыть чтение сообщений"_q, [=] { return !ghost().sendReadMessagesRaw(); },
+		[=](bool on) { ghost().setSendReadMessages(!on); });
+	toggle(u"Скрыть просмотр историй"_q, [=] { return !ghost().sendReadStories(); },
+		[=](bool on) { ghost().setSendReadStories(!on); });
+	toggle(u"Скрыть статус «В сети»"_q, [=] { return !ghost().sendOnlinePackets(); },
+		[=](bool on) { ghost().setSendOnlinePackets(!on); });
+	toggle(u"Скрыть набор текста"_q, [=] { return !ghost().sendUploadProgress(); },
+		[=](bool on) { ghost().setSendUploadProgress(!on); });
+	toggle(u"Автоофлайн"_q, [=] { return ghost().sendOfflinePacketAfterOnline(); },
+		[=](bool on) { ghost().setSendOfflinePacketAfterOnline(on); });
+	AddButtonWithLabel(content, rpl::single(u"Исключения"_q),
+		rpl::single(u"Настроить"_q), st::settingsButtonNoIcon
 	)->addClickHandler([=] {
-		LotusGram::ModernPlayerWindow::Show(controller());
+		controller()->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(u"Исключения режима"_q));
+			Ui::AddDividerText(box->verticalLayout(), rpl::single(u"Общий переключатель не изменит отмеченные параметры."_q));
+			auto bit = 1;
+			for (const auto label : { u"Сообщения"_q, u"Истории"_q, u"Онлайн"_q, u"Набор текста"_q, u"Автоофлайн"_q }) {
+				const auto button = box->addRow(object_ptr<Ui::SettingsButton>(
+					box, rpl::single(QString(label)), st::settingsButtonNoIcon));
+				button->toggleOn(value([=] { return bool(ghost().locks() & bit); }));
+				button->toggledChanges() | rpl::on_next([=](bool on) {
+					const auto mask = ghost().locks();
+					if (on != bool(mask & bit)) ghost().setLocks(on ? mask | bit : mask & ~bit);
+				}, button->lifetime());
+				bit <<= 1;
+			}
+			box->addButton(rpl::single(u"Готово"_q), [=] { box->closeBox(); });
+		}));
 	});
 
-	AddButtonWithLabel(
-		content,
-		rpl::single(u"Discord Application ID"_q),
-		rpl::single(rpl::empty)
-			| rpl::then(LotusGram::Settings::instance().changes())
-			| rpl::map([] {
-				return LotusGram::Settings::instance().discordRpcClientId();
-			}),
-		st::settingsButtonNoIcon
-	)->addClickHandler([=] {
-		controller()->show(Box(ShowDiscordClientIdBox));
-	});
-
-	AddButtonWithLabel(
-		content,
-		rpl::single(u"Компактный плеер (окно чата)"_q),
-		rpl::single(u"Открыть"_q),
-		st::settingsButtonNoIcon
-	)->addClickHandler([=] {
-		LotusGram::ShowMusicPlayerBox(controller());
-	});
-
+	section(u"При отправке"_q);
+	toggle(u"Читать после действия"_q, [=] { return ghost().markReadAfterSend(); },
+		[=](bool on) { ghost().setMarkReadAfterSend(on); });
+	toggle(u"Отправлять с задержкой"_q, [=] { return ghost().useScheduledMessages(); },
+		[=](bool on) { ghost().setUseScheduledMessages(on); });
+	Ui::AddDividerText(content, rpl::single(u"Чтение после действия разрешает отметки в этом чате на 10 секунд после ответа, реакции или правки. В режиме призрака задержка для текста — 13 секунд, для файлов — до 10 минут в зависимости от размера."_q));
+	AddButtonWithLabel(content, rpl::single(u"Без звука"_q),
+		value([=] {
+			return ghost().silentMode() == 1 ? u"Всегда"_q
+				: ghost().silentMode() == 2 ? u"В группах и каналах"_q : u"Выкл."_q;
+		}), st::settingsButtonNoIcon
+	)->addClickHandler([=] { ghost().setSilentMode((ghost().silentMode() + 1) % 3); });
+	option(u"Скрывать RPC в режиме призрака"_q, &Config::hideListeningInGhost, &Config::setHideListeningInGhost);
 	Ui::AddSkip(content);
-	Ui::AddDivider(content);
-	Ui::AddSkip(content);
-
-	Ui::AddSubsectionTitle(content, rpl::single(u"Серверные метки LotusGram"_q));
-
-	addToggle(
-		u"Показывать серверные метки профилей"_q,
-		[] { return LotusGram::Settings::instance().showServerBadges(); },
-		[](bool v) { LotusGram::Settings::instance().setShowServerBadges(v); });
-
-	AddButtonWithLabel(
-		content,
-		rpl::single(u"Синхронизировать метки сейчас"_q),
-		rpl::single(u"Обновить"_q),
-		st::settingsButtonNoIcon
-	)->addClickHandler([=] {
-		LotusGram::ServerClient::instance().syncBadges(true);
-	});
-
-	Ui::AddSkip(content);
-
 	Ui::ResizeFitChild(this, content);
 }
 

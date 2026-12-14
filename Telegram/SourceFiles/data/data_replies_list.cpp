@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_replies_list.h"
-#include "lotusgram/lotusgram_settings.h"
+#include "lotusgram/lotusgram_ghost.h"
 
 #include "apiwrap.h"
 #include "core/application.h"
@@ -928,6 +928,7 @@ void RepliesList::readTill(MsgId tillId) {
 void RepliesList::readTill(
 		MsgId tillId,
 		HistoryItem *tillIdItem) {
+	if (!LotusGram::MayRead(_history)) return;
 	if (!IsServerMsgId(tillId)) {
 		return;
 	}
@@ -966,7 +967,7 @@ void RepliesList::readTill(
 }
 
 void RepliesList::sendReadTillRequest() {
-	if (!LotusGram::Settings::instance().sendReadMessages()) {
+	if (!LotusGram::MayRead(_history)) {
 		return;
 	}
 	if (_readRequestTimer.isActive()) {

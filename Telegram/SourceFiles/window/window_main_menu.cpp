@@ -822,15 +822,20 @@ void MainMenu::setupMenu() {
 	)->toggleOn(_nightThemeSwitches.events_starting_with(
 		Window::Theme::IsNightMode()
 	));
+	const auto ghostId = _controller->session().userId().bare;
+	const auto ghostActive = [=] {
+		return LotusGram::Settings::instance().ghost(ghostId).isGhostModeActive();
+	};
 	const auto ghostToggle = addAction(
 		rpl::single(u"Режим призрака"_q),
 		{ &st::menuIconStealth }
-	)->toggleOn(LotusGram::Settings::instance().ghostModeActiveValue());
+	)->toggleOn(rpl::single(rpl::empty) | rpl::then(LotusGram::Settings::instance().changes())
+		| rpl::map(ghostActive));
 	ghostToggle->toggledChanges(
-	) | rpl::filter([](bool ghost) {
-		return ghost != LotusGram::Settings::instance().isGhostModeActive();
-	}) | rpl::on_next([](bool ghost) {
-		LotusGram::Settings::instance().setGhostModeEnabled(ghost);
+	) | rpl::filter([=](bool ghost) {
+		return ghost != ghostActive();
+	}) | rpl::on_next([=](bool ghost) {
+		LotusGram::Settings::instance().ghost(ghostId).setGhostModeEnabled(ghost);
 	}, ghostToggle->lifetime());
 	_nightThemeToggle->toggledChanges(
 	) | rpl::filter([=](bool night) {

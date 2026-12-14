@@ -205,12 +205,71 @@ void MusicButton::refreshShares(int newWidth) {
 	}
 }
 
+void MusicButton::setTrack(QString title, QString artist, bool live) {
+	_trackTitle = std::move(title);
+	_trackArtist = std::move(artist);
+	_live = live;
+	update();
+}
+
 void MusicButton::paintEvent(QPaintEvent *e) {
 	if (_opacity <= 0.) {
 		return;
 	}
 	auto p = QPainter(this);
 	p.setOpacity(_opacity);
+	if (!_trackTitle.isEmpty()) {
+		PainterHighQualityEnabler hq(p);
+		const auto glass = LotusGram::Settings::instance().liquidGlassEnabled();
+		const auto radius = LotusGram::Settings::instance().materialEnabled() ? 18. : 12.;
+		const auto bounds = QRectF(rect()).adjusted(.5,.5,-.5,-.5);
+		auto tint = _cover.isNull() ? _colors.fill : _cover.pixelColor(_cover.width()/2, _cover.height()/2);
+		tint.setHsl(tint.hslHue() < 0 ? 305 : tint.hslHue(), 125, 72, glass ? 174 : 244);
+		QLinearGradient fill(bounds.topLeft(), bounds.bottomRight());
+		fill.setColorAt(0., tint);
+		fill.setColorAt(1., QColor(20,19,32,glass ? 162 : 241));
+		p.setPen(QPen(QColor(255,255,255,glass ? 90 : 36),1.));
+		p.setBrush(fill);
+		p.drawRoundedRect(bounds, radius, radius);
+		p.save();
+		QPainterPath clip;
+		clip.addRoundedRect(QRectF(8,8,36,36), 10,10);
+		p.setClipPath(clip);
+		if (_cover.isNull()) {
+			p.fillRect(clip.boundingRect(), QColor(255,255,255,35));
+			p.setPen(Qt::white);
+			p.drawText(clip.boundingRect(), Qt::AlignCenter, _noteSymbol);
+		} else {
+			const auto d = std::min(_cover.width(), _cover.height());
+			p.drawImage(clip.boundingRect(), _cover, QRect((_cover.width()-d)/2, (_cover.height()-d)/2,d,d));
+		}
+		p.restore();
+		const auto room = std::max(0, width()-86);
+		auto f = font();
+		f.setPixelSize(14);
+		f.setBold(true);
+		p.setFont(f);
+		p.setPen(Qt::white);
+		p.drawText(QRect(54,6,room,21), Qt::AlignVCenter,
+			p.fontMetrics().elidedText(_trackTitle, Qt::ElideRight, room));
+		f.setBold(false);
+		f.setPixelSize(12);
+		p.setFont(f);
+		p.setPen(QColor(255,255,255,200));
+		p.drawText(QRect(54,26,room,19), Qt::AlignVCenter,
+			p.fontMetrics().elidedText((_live ? u"Слушает · "_q : QString()) + _trackArtist, Qt::ElideRight, room));
+		p.setPen(Qt::NoPen);
+		p.setBrush(Qt::white);
+		if (_live) {
+			for (int i = 0; i != 4; ++i) {
+				const auto h = 6 + (i*7)%11;
+				p.drawRoundedRect(QRectF(width()-25+4*i,26-h/2,2.5,h),1.2,1.2);
+			}
+		} else {
+			p.drawPolygon(QPolygonF{ QPointF(width()-23,20), QPointF(width()-13,26), QPointF(width()-23,32) });
+		}
+		return;
+	}
 	PaintPillBackground(p, rect(), _colors);
 	validateCache();
 	p.drawImage(0, 0, _cache);
@@ -313,7 +372,7 @@ void MusicButton::paintRun(
 
 int MusicButton::resizeGetHeight(int newWidth) {
 	refreshShares(newWidth);
-	return st::infoProfileBalancePillHeight;
+	return kCardHeight;
 }
 
 } // namespace Info::Profile

@@ -122,6 +122,7 @@ PillsRow::PillsRow(
 	});
 
 	const auto refreshListening = [=] {
+		LotusGram::ServerClient::instance().fetchUserTrack(userId, false);
 		const auto track = LotusGram::ServerClient::instance().trackForUser(userId);
 		if (track && track->isActive()
 			&& LotusGram::Settings::instance().showListeningInProfile()) {
@@ -132,6 +133,7 @@ PillsRow::PillsRow(
 				u"Слушает ·"_q);
 			formatted.setNoDash(true);
 			listening->updateData({ std::move(formatted) });
+			listening->setTrack(track->title, track->artist, true);
 
 			auto cover = currentLocalCover();
 			if (cover.isNull() && !track->coverUrl.isEmpty()) {
@@ -178,7 +180,6 @@ PillsRow::PillsRow(
 		}
 	};
 
-	LotusGram::ServerClient::instance().fetchUserTrack(userId, false);
 	refreshListening();
 
 	rpl::merge(
@@ -197,6 +198,10 @@ PillsRow::PillsRow(
 	) | rpl::on_next([=](DocumentData *document) {
 		if (document) {
 			music->updateData({ Ui::Text::FormatSongNameFor(document) });
+			const auto meta = document->song();
+			music->setTrack(meta && !meta->title.isEmpty() ? meta->title
+				: Ui::Text::FormatSongNameFor(document).string(),
+				meta ? meta->performer : QString(), false);
 			QImage cover;
 			if (document->hasThumbnail()) {
 				const auto view = document->createMediaView();
@@ -236,22 +241,18 @@ PillsRow::PillsRow(
 		}
 	}, _lifetime);
 
-	// Without the action buttons the row fits the gap below the status.
-	if (underButtons) {
+	{
 		_reserve = rpl::combine(
 			balance->shownValue(),
 			music->shownValue(),
 			listening->shownValue()
-		) | rpl::map([](bool hasBalance, bool hasMusic, bool hasListening) {
-			const auto hasMain = hasBalance || hasMusic;
-			if (hasMain && hasListening) {
-				return st::infoProfileTopBarPillsReserve
-					+ st::infoProfileBalancePillHeight
-					+ st::infoProfileTopBarPillsGap;
-			}
-			return (hasMain || hasListening)
-				? st::infoProfileTopBarPillsReserve
-				: 0;
+		) | rpl::map([=](bool hasBalance, bool hasMusic, bool hasListening) {
+			if (!hasBalance && !hasMusic && !hasListening) return 0;
+			const auto row = hasMusic ? MusicButton::kCardHeight
+				: hasBalance ? st::infoProfileBalancePillHeight : 0;
+			return row + (hasListening ? MusicButton::kCardHeight : 0)
+				+ (hasListening && row ? st::infoProfileTopBarPillsGap : 0)
+				+ (underButtons ? st::infoProfileTopBarPillsReserve - st::infoProfileBalancePillHeight : 0);
 		});
 	}
 
@@ -324,13 +325,13 @@ void PillsRow::layout() {
 	}
 	auto musicWidth = 0;
 	if (hasMusic) {
-		_music->resizeToNaturalWidth(
+		_music->resizeToWidth(
 			std::max(available - gap - balanceWidth, 0));
 		musicWidth = _music->width();
 	}
 	const auto hasListening = !_listening->isHidden();
 	if (hasListening) {
-		_listening->resizeToNaturalWidth(available);
+		_listening->resizeToWidth(available);
 		const auto listeningLeft = padding.left()
 			+ (available - _listening->width()) / 2;
 		_listening->move(listeningLeft, _top);

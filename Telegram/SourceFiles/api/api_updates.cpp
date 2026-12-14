@@ -270,6 +270,16 @@ Updates::Updates(not_null<Main::Session*> session)
 , _failDifferenceTimer([=] { getDifferenceAfterFail(); })
 , _idleFinishTimer([=] { checkIdleFinish(); }) {
 	_ptsWaiter.setRequesting(true);
+	LotusGram::Settings::instance().changes(
+	) | rpl::map([=] {
+		const auto &g = LotusGram::Settings::instance().ghost(session->userId().bare);
+		return std::pair(g.sendOnlinePackets(), g.sendOfflinePacketAfterOnline());
+	}) | rpl::distinct_until_changed() | rpl::on_next([=](auto value) {
+		updateOnline();
+		if (!value.first || value.second) {
+			api().request(MTPaccount_UpdateStatus(MTP_bool(true))).send();
+		}
+	}, _lifetime);
 
 	session->account().mtpUpdates(
 	) | rpl::on_next([=](const MTPUpdates &updates) {
@@ -1087,7 +1097,7 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 
 	const auto &config = _session->serverConfig();
 	bool isOnline = Core::App().hasActiveWindow(&session());
-	if (!LotusGram::Settings::instance().sendOnlinePackets()) {
+	if (!LotusGram::Settings::instance().ghost(session().userId().bare).sendOnlinePackets()) {
 		isOnline = false;
 	}
 	int updateIn = config.onlineUpdatePeriod;

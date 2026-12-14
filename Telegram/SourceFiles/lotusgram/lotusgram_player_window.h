@@ -112,6 +112,13 @@ private:
 
 	// Cover & Dynamic MD3 Palette
 	QImage _cover;
+	QImage _backdrop;
+	QImage _previousCover;
+	double _reveal = 1.;
+	double _tabPosition = 0.;
+	double _focusLine = -1.;
+	double _hoverPlay = 0.;
+	rpl::lifetime _coverLifetime;
 	QColor _accent = QColor(0xE9, 0x74, 0xB4);
 	QColor _targetAccent = QColor(0xE9, 0x74, 0xB4);
 	QColor _ambientPrimary = QColor(0x28, 0x24, 0x36);

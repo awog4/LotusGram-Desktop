@@ -27,6 +27,8 @@ This file is part of LotusGram Desktop.
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
+#include <QtGui/QPainter>
+#include <QtGui/QPainterPath>
 
 #include <algorithm>
 #include <cmath>
@@ -325,10 +327,13 @@ uint64 ServerClient::currentSelfUserId() const {
 
 bool ServerClient::shouldPublishSelfTrack() const {
 	const auto &settings = Settings::instance();
-	if (!settings.shareListeningStatus() || !settings.showListeningInProfile()) {
+	if (!_selfTrack || !_selfTrack->userId || _selfTrack->userId != currentSelfUserId()) {
 		return false;
 	}
-	if (settings.hideListeningInGhost() && settings.isGhostModeActive()) {
+	if (!settings.shareListeningStatus()) {
+		return false;
+	}
+	if (settings.presenceHidden()) {
 		return false;
 	}
 	return true;
@@ -386,7 +391,46 @@ void ServerClient::parseBadgesJson(const QByteArray &rawJson) {
 		BadgeInfo info;
 		info.peerId = peerId;
 		info.iconUrl = iconUrl;
-		info.iconName = obj.value(QStringLiteral("icon_name")).toString().trimmed();
+		info.iconName = obj.value(QStringLiteral("icon_name")).toString().trimmed().toLower();
+		const auto dev = info.iconName == u"dev"_q;
+		const auto test = info.iconName == u"test"_q;
+		if (dev || test || info.iconName == u"sup"_q) {
+			info.iconUrl = u"role:"_q + info.iconName;
+			if (!_badgeIcons.contains(info.iconUrl)) {
+				QImage mark(128, 128, QImage::Format_ARGB32_Premultiplied);
+				mark.fill(Qt::transparent);
+				QPainter p(&mark);
+				p.setRenderHint(QPainter::Antialiasing);
+				p.scale(4., 4.);
+				QLinearGradient fill(4, 2, 26, 30);
+				fill.setColorAt(0., QColor(dev ? 0xC68AFF : test ? 0x58EDDC : 0xFF98BB));
+				fill.setColorAt(1., QColor(dev ? 0x8550EA : test ? 0x148AC4 : 0xE44879));
+				p.setPen(Qt::NoPen);
+				p.setBrush(fill);
+				p.drawRoundedRect(QRectF(1, 1, 30, 30), 11, 11);
+				p.setPen(QPen(Qt::white, 2.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+				p.setBrush(Qt::NoBrush);
+				QPainterPath glyph;
+				if (dev) {
+					glyph.moveTo(11, 11); glyph.lineTo(6, 16); glyph.lineTo(11, 21);
+					glyph.moveTo(21, 11); glyph.lineTo(26, 16); glyph.lineTo(21, 21);
+					glyph.moveTo(18, 8); glyph.lineTo(14, 24);
+				} else if (test) {
+					glyph.moveTo(12, 7); glyph.lineTo(20, 7);
+					glyph.moveTo(14, 7); glyph.lineTo(14, 13); glyph.lineTo(8, 23);
+					glyph.lineTo(24, 23); glyph.lineTo(18, 13); glyph.lineTo(18, 7);
+					glyph.moveTo(12, 18); glyph.lineTo(20, 18);
+				} else {
+					glyph.moveTo(16, 24);
+					glyph.cubicTo(0, 13, 11, 4, 16, 12);
+					glyph.cubicTo(21, 4, 32, 13, 16, 24);
+					p.setBrush(Qt::white);
+				}
+				p.drawPath(glyph);
+				p.end();
+				_badgeIcons.insert(info.iconUrl, mark);
+			}
+		}
 		info.title = obj.value(QStringLiteral("title")).toString(
 			QStringLiteral("LotusGram")).trimmed();
 		info.description = obj.value(QStringLiteral("description")).toString().trimmed();
@@ -418,6 +462,7 @@ void ServerClient::prewarmBadgeIcons() {
 }
 
 void ServerClient::syncBadges(bool force) {
+	if (!Settings::instance().showServerBadges()) return;
 	if (!_started || !_nam || _badgesSyncing) {
 		return;
 	}
@@ -555,7 +600,7 @@ void ServerClient::handleTrackState(const Media::Player::TrackState &state) {
 		|| state.state == Media::Player::State::Resuming);
 
 	const auto selfId = currentSelfUserId();
-	if (!document || !playing) {
+	if (!document || !playing || document->session().userId().bare != selfId) {
 		const auto wasPlaying = _selfTrack && _selfTrack->playing;
 		if (_selfTrack) {
 			_selfTrack->playing = false;
@@ -630,8 +675,13 @@ void ServerClient::handleTrackState(const Media::Player::TrackState &state) {
 	if (trackChanged && selfId) {
 		_rpcUpdated.fire_copy(selfId);
 	}
+	if (_lastPublishedUserId && _lastPublishedUserId != selfId) {
+		clearSelfTrack();
+	}
 	if (shouldPublishSelfTrack()) {
 		publishSelfTrack(false);
+	} else {
+		clearSelfTrack();
 	}
 }
 
@@ -647,6 +697,7 @@ void ServerClient::handleHeartbeat() {
 }
 
 void ServerClient::publishSelfTrack(bool forceHeartbeat) {
+	if (!shouldPublishSelfTrack()) return;
 	if (!_started || !_nam || !_selfTrack || !_selfTrack->playing) {
 		return;
 	}
@@ -751,6 +802,7 @@ void ServerClient::clearSelfTrack() {
 }
 
 void ServerClient::fetchUserTrack(uint64 userId, bool force) {
+	if (!Settings::instance().showListeningInProfile() || userId == currentSelfUserId()) return;
 	if (!_started || !_nam || userId == 0) {
 		return;
 	}

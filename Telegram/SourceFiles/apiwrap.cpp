@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 #include "lotusgram/lotusgram_settings.h"
+#include "lotusgram/lotusgram_ghost.h"
 
 #include "api/api_ai_compose_styles.h"
 #include "api/api_attached_stickers.h"
@@ -1528,15 +1529,13 @@ void ApiWrap::migrateFail(not_null<PeerData*> peer, const QString &error) {
 
 void ApiWrap::markContentsRead(
 		const base::flat_set<not_null<HistoryItem*>> &items) {
-	if (!LotusGram::Settings::instance().sendReadMessages()) {
-		return;
-	}
 	auto markedIds = QVector<MTPint>();
 	auto channelMarkedIds = base::flat_map<
 		not_null<ChannelData*>,
 		QVector<MTPint>>();
 	markedIds.reserve(items.size());
 	for (const auto &item : items) {
+		if (!LotusGram::MayRead(item->history())) continue;
 		if (!item->markContentsRead(true) || !item->isRegular()) {
 			continue;
 		}
@@ -1562,7 +1561,7 @@ void ApiWrap::markContentsRead(
 }
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
-	if (!LotusGram::Settings::instance().sendReadMessages()) {
+	if (!LotusGram::MayRead(item->history())) {
 		return;
 	}
 	if (!item->markContentsRead(true) || !item->isRegular()) {
@@ -4053,7 +4052,58 @@ mtpRequestId ApiWrap::requestGlobalMedia(
 	}).send();
 }
 
+namespace LotusGram {
+namespace {
+struct GhostSession {
+	base::Timer pulse;
+	std::map<PeerId, crl::time> readUntil;
+};
+std::map<Main::Session*, GhostSession> GhostSessions;
+} // namespace
+
+bool MayRead(not_null<History*> history) {
+	auto &session = history->session();
+	const auto &g = Settings::instance().ghost(session.userId().bare);
+	if (g.sendReadMessagesRaw()) return true;
+	if (!g.markReadAfterSend()) return false;
+	const auto state = GhostSessions.find(&session);
+	if (state == GhostSessions.end()) return false;
+	const auto &windows = state->second.readUntil;
+	const auto i = windows.find(history->peer->id);
+	return i != windows.end() && i->second > crl::now();
+}
+
+void OnChatAction(not_null<History*> history, bool readInbox) {
+	const auto session = &history->session();
+	const auto &g = Settings::instance().ghost(session->userId().bare);
+	if (!g.isGhostModeActive()) return;
+	auto [i, added] = GhostSessions.try_emplace(session);
+	if (added) {
+		session->lifetime().add([=] { GhostSessions.erase(session); });
+	}
+	auto &state = i->second;
+	if (g.markReadAfterSend() && !g.sendReadMessagesRaw()) {
+		const auto now = crl::now();
+		std::erase_if(state.readUntil, [=](const auto &entry) { return entry.second <= now; });
+		state.readUntil[history->peer->id] = now + 10000;
+		if (readInbox) session->data().histories().readInbox(history);
+	}
+	if (!g.sendOnlinePackets() || g.sendOfflinePacketAfterOnline()) {
+		const auto offline = [=] {
+			const auto &current = Settings::instance().ghost(session->userId().bare);
+			if (!current.sendOnlinePackets() || current.sendOfflinePacketAfterOnline()) {
+				session->api().request(MTPaccount_UpdateStatus(MTP_bool(true))).send();
+			}
+		};
+		offline();
+		state.pulse.setCallback(offline);
+		state.pulse.callOnce(900);
+	}
+}
+} // namespace LotusGram
+
 void ApiWrap::sendAction(const SendAction &action) {
+	LotusGram::OnChatAction(action.history, false);
 	if (!action.options.scheduled
 		&& !action.options.shortcutId
 		&& !action.replaceMediaOf) {
@@ -4065,16 +4115,7 @@ void ApiWrap::sendAction(const SendAction &action) {
 		const auto sublist = monoforumPeerId
 			? action.history->peer->monoforumSublistFor(monoforumPeerId)
 			: nullptr;
-		if (LotusGram::Settings::instance().markReadAfterSend()) {
-			LotusGram::Settings::ScopedAllowRead allowRead;
-			if (topic) {
-				topic->readTillEnd();
-			} else if (sublist && sublist->parentChat()) {
-				sublist->readTillEnd();
-			} else {
-				_session->data().histories().readInbox(action.history);
-			}
-		} else {
+		if (LotusGram::MayRead(action.history)) {
 			if (topic) {
 				topic->readTillEnd();
 			} else if (sublist && sublist->parentChat()) {
@@ -4084,10 +4125,6 @@ void ApiWrap::sendAction(const SendAction &action) {
 			}
 		}
 		action.history->getReadyFor(ShowAtTheEndMsgId);
-	}
-	if (LotusGram::Settings::instance().sendOfflinePacketAfterOnline()
-		&& !LotusGram::Settings::instance().sendOnlinePackets()) {
-		request(MTPaccount_UpdateStatus(MTP_bool(true))).send();
 	}
 	_sendActions.fire_copy(action);
 }
@@ -4605,6 +4642,33 @@ void ApiWrap::sendFiles(
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
 	const auto &ephemeral = _session->ephemeralMessages();
+	const auto &ghost = LotusGram::Settings::instance().ghost(_session->userId().bare);
+	const auto destination = action.history->peer;
+	if (ghost.isGhostModeActive() && ghost.useScheduledMessages()
+		&& !action.options.scheduled && !action.options.shortcutId
+		&& !action.options.welcomeTemplate && !action.options.ttlSeconds
+		&& !action.replaceMediaOf && !action.options.price && !action.options.starsApproved
+		&& !destination->isSelf() && !destination->isBroadcast()
+		&& !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
+		auto bytes = int64(0);
+		auto eligible = !list.files.empty();
+		auto encoding = false;
+		for (const auto &file : list.files) {
+			// Never replace expiring media with a persistent scheduled upload.
+			if (file.ttlSeconds || ephemeral.hasEphemeralCommand(destination, file.caption.text)) {
+				eligible = false;
+				break;
+			}
+			bytes += std::max<int64>(file.size, file.content.size());
+			encoding |= bool(file.animationJob);
+		}
+		if (eligible) {
+			// Android's Wi-Fi fallback until a desktop upload estimate is available.
+			const auto work = std::max<int64>(32768, bytes) / 650000. + (encoding ? 4. : 0.);
+			const auto delay = std::clamp(int(std::ceil(12. + work + std::max(5., work * .35))), 14, 600);
+			action.options.scheduled = base::unixtime::now() + delay;
+		}
+	}
 	if (album && !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
 		const auto peer = action.history->peer;
 		for (const auto &file : list.files) {
@@ -5037,9 +5101,9 @@ void ApiWrap::sendMessage(
 		&& !action.options.shortcutId
 		&& !peer->isSelf()
 		&& !peer->isBroadcast()
-		&& LotusGram::Settings::instance().isGhostModeActive()
-		&& LotusGram::Settings::instance().useScheduledMessages()) {
-		action.options.scheduled = base::unixtime::now() + 12;
+		&& LotusGram::Settings::instance().ghost(_session->userId().bare).isGhostModeActive()
+		&& LotusGram::Settings::instance().ghost(_session->userId().bare).useScheduledMessages()) {
+		action.options.scheduled = base::unixtime::now() + 13;
 	}
 	if (!commandOnly) {
 		sendAction(action);

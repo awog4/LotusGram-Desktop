@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_histories.h"
-#include "lotusgram/lotusgram_settings.h"
+#include "lotusgram/lotusgram_ghost.h"
 
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -262,7 +262,7 @@ void Histories::readInboxTill(
 		not_null<History*> history,
 		MsgId tillId,
 		bool force) {
-	if (!LotusGram::Settings::instance().sendReadMessages()) {
+	if (!LotusGram::MayRead(history)) {
 		return;
 	}
 	Expects(IsServerMsgId(tillId) || (!tillId && !force));
@@ -756,6 +756,11 @@ void Histories::sendReadRequests() {
 
 void Histories::sendReadRequest(not_null<History*> history, State &state) {
 	Expects(state.willReadTill > state.sentReadTill);
+	if (!LotusGram::MayRead(history)) {
+		state.willReadTill = 0;
+		state.willReadWhen = 0;
+		return;
+	}
 
 	const auto tillId = state.sentReadTill = base::take(state.willReadTill);
 	state.willReadWhen = 0;

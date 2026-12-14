@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "lotusgram/lotusgram_player_window.h"
+#include "lotusgram/lotusgram_settings.h"
 #include "lotusgram/lotusgram_server.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
@@ -576,8 +577,9 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 				}
 			}
 		} else if (_type == AudioMsgId::Type::Song) {
-			_togglePlaylistRequests.fire(false);
-			LotusGram::ModernPlayerWindow::Show(_controller);
+			const auto custom = LotusGram::Settings::instance().playerEnabled();
+			_togglePlaylistRequests.fire(!custom);
+			if (custom) LotusGram::ModernPlayerWindow::Show(_controller);
 		}
 	}
 }
@@ -845,7 +847,8 @@ void Widget::handleSongChange() {
 				_miniCover = thumb->original();
 			}
 		}
-		if (_miniCover.isNull() && !title.isEmpty()) {
+		if (_miniCover.isNull() && !title.isEmpty()
+			&& LotusGram::Settings::instance().playerEnabled()) {
 			const auto guard = QPointer<Widget>(this);
 			const auto expectedKey = _miniCoverKey;
 			LotusGram::ServerClient::instance().fetchTrackCover(

@@ -153,7 +153,7 @@ void SendProgressManager::send(const Key &key, int progress) {
 }
 
 bool SendProgressManager::skipRequest(const Key &key) const {
-	if (!LotusGram::Settings::instance().sendUploadProgress()) {
+	if (!LotusGram::Settings::instance().ghost(key.history->session().userId().bare).sendUploadProgress()) {
 		return true;
 	}
 	const auto user = key.history->peer->asUser();

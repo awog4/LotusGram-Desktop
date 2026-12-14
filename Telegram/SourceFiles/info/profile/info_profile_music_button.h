@@ -37,6 +37,8 @@ public:
 	~MusicButton();
 
 	void updateData(MusicButtonData data);
+	void setTrack(QString title, QString artist, bool live);
+	static constexpr int kCardHeight = 52;
 	void setCover(QImage cover);
 	void setOverrideBg(std::optional<QColor> color);
 	void setOpacity(float64 opacity);
@@ -61,6 +63,9 @@ private:
 	std::optional<QColor> _overrideBg;
 	PillColors _colors;
 	QImage _cover;
+	QString _trackTitle;
+	QString _trackArtist;
+	bool _live = false;
 	QImage _cache;
 
 	const QString _noteSymbol;

@@ -17,7 +17,8 @@ void ApplyLiquidGlass(QWidget *window, bool enabled) {
 		return;
 	}
 
-	window->setWindowOpacity(enabled ? 0.94 : 1.0);
+	// Keep text and media opaque. Only the backdrop and surfaces are tinted.
+	window->setWindowOpacity(1.0);
 
 #ifdef Q_OS_WIN
 	const auto hwnd = reinterpret_cast<HWND>(window->winId());

@@ -58,7 +58,7 @@ void DiscordRpc::start() {
 
 	Settings::instance().changes(
 	) | rpl::on_next([=] {
-		if (!Settings::instance().discordRpcEnabled()) {
+		if (!Settings::instance().discordRpcEnabled() || Settings::instance().presenceHidden()) {
 			disconnectPipe();
 			_lastSentSignature.clear();
 		} else {
@@ -265,7 +265,9 @@ void DiscordRpc::drainIncoming() {
 
 void DiscordRpc::syncPresence(bool force) {
 	const auto &settings = Settings::instance();
-	if (!settings.discordRpcEnabled()) {
+	if (!settings.discordRpcEnabled() || settings.presenceHidden()) {
+		disconnectPipe();
+		_lastSentSignature.clear();
 		return;
 	}
 
@@ -302,7 +304,7 @@ void DiscordRpc::syncPresence(bool force) {
 		hasActivity = true;
 		activity.insert(QStringLiteral("type"), 0);
 		activity.insert(QStringLiteral("details"), QStringLiteral("LotusGram Desktop"));
-		activity.insert(QStringLiteral("state"), QStringLiteral("Telegram Mod"));
+		activity.insert(QStringLiteral("state"), QStringLiteral("В сети"));
 		QJsonObject timestamps;
 		timestamps.insert(QStringLiteral("start"), static_cast<qint64>(_appStartTimestamp));
 		activity.insert(QStringLiteral("timestamps"), timestamps);

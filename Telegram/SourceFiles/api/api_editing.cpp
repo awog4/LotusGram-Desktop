@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_editing.h"
+#include "lotusgram/lotusgram_ghost.h"
 
 #include "api/api_album_order.h"
 #include "api/api_media.h"
@@ -331,6 +332,7 @@ mtpRequestId EditMessage(
 		false);
 
 	const auto id = EditMessageRequestId(item);
+	LotusGram::OnChatAction(item->history(), true);
 	return api->request(MTPmessages_EditMessage(
 		MTP_flags(flags),
 		item->history()->peer->input(),
