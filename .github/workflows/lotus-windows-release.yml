@@ -228,6 +228,19 @@ jobs:
           path: ${{ env.LibrariesPath }}
           key: ${{ steps.cache-libs.outputs.cache-primary-key }}
 
+      - name: Optimize Windows runner for C++ build.
+        if: ${{ !inputs.only_cache }}
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath "$env:USERPROFILE\TBuild", "C:\b", "D:\a" -ErrorAction SilentlyContinue
+            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+            Write-Host "Windows Defender exclusions / realtime monitoring updated."
+          } catch {
+            Write-Host "Defender tuning skipped: $_"
+          }
+          exit 0
+
       - name: Build LotusGram (Release x64).
         if: ${{ !inputs.only_cache }}
         env:
@@ -257,7 +270,7 @@ jobs:
           mklink /d C:\b "%USERPROFILE%\TBuild\%REPO_NAME%\out"
           if errorlevel 1 exit /b 1
 
-          cmake --build C:\b --config Release --parallel 3
+          start "" /belownormal /b /wait cmake --build C:\b --config Release --parallel 3
           if errorlevel 1 exit /b 1
 
       - name: Package portable zip.
